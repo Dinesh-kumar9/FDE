@@ -1,0 +1,22 @@
+# Runs the app with Postgres, as in production: docker compose up --build
+name: alumnx-assistant
+services:
+  app:
+    build: .
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://app:local-only@db:5432/app
+      SECURE_COOKIES: "false"
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: local-only, POSTGRES_DB: app }
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 2s
+      retries: 20
+volumes:
+  data:

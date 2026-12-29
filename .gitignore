@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+node_modules/
+dist/
+probe_output/
+resumes/
+*.db
+test-results/
+.pytest_cache/
