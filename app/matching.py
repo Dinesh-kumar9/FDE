@@ -1,7 +1,7 @@
 """Rank jobs against a resume profile. Plain arithmetic, so it can be explained.
 
-score = 60% skills + 25% role + 15% experience, minus 10 points when the job is
-clearly somewhere other than the place the user asked for.
+score = 60% skills + 25% role + 15% experience. If the user asked for a city, a job
+elsewhere loses 25 points, and one that only says "India" loses 5.
 """
 import re
 from dataclasses import asdict, dataclass, field
@@ -13,6 +13,11 @@ STRONG, GOOD, WEAKEST_SHOWN = 0.65, 0.45, 0.30
 _SAME = {"developer": "engineer", "dev": "engineer", "programmer": "engineer", "sde": "engineer", "swe": "engineer",
          "ml": "machine learning", "genai": "generative ai", "fde": "forward deployed engineer",
          "fullstack": "full stack", "frontend": "front end", "backend": "back end"}
+# Listed as skills by some employers, but no help in telling jobs apart.
+_SOFT = {"problem solving", "problem-solving", "communication", "communication skills", "teamwork", "leadership",
+         "collaboration", "software development", "software engineering", "english", "ownership",
+         "ai", "artificial intelligence"}
+UNKNOWN_SKILLS = 0.3          # a job without a skills list ranks below one where 2 of 5 skills match
 _IGNORE = {"senior", "junior", "jr", "sr", "lead", "principal", "associate", "staff", "intern", "trainee", "remote",
            "the", "and", "of", "for", "in", "at", "a", "i", "ii", "iii", "with", "to", "hiring", "fresher"}
 
@@ -78,44 +83,46 @@ def experience_fit(years: float, required: tuple[float, float] | None) -> float:
     if years < low:
         return max(0.0, 1 - (low - years) / 3)        # three years short scores zero
     if years > high:
-        return max(0.4, 1 - (years - high) / 10)      # overqualified matters less
+        return max(0.3, 1 - (years - high) / 5)       # overqualified matters less
     return 1.0
 
 
 def score_job(job: Job, profile: dict, target_role: str = "", target_location: str = "") -> Match:
     text = f"{job.title}\n{' , '.join(job.skills)}\n{job.description}"
-    have = {s.lower() for s in skills.normalise(profile["skills"])}
-    wanted = list(dict.fromkeys(skills.normalise(job.skills) + skills.find(text)))
+    have = {s.lower() for s in skills.with_implied(skills.normalise(profile["skills"]))}
+    wanted = [s for s in dict.fromkeys(skills.normalise(job.skills) + skills.find(text)) if s.lower() not in _SOFT]
     matched = [s for s in wanted if s.lower() in have]
     missing = [s for s in wanted if s.lower() not in have]
 
     required = years_required(f"{job.experience}\n{job.description}")
     roles = [target_role] if target_role else [*profile["search_keywords"], *profile["roles"][:2], profile["headline"]]
     parts = {"role": role_fit(job.title, roles),
-             "experience": experience_fit(profile["years_experience"], required)}
-    if wanted:
-        # The +1 stops a listing that names a single skill from scoring a perfect 100%.
-        parts["skills"] = len(matched) / (len(wanted) + 1)
-    total = sum(WEIGHTS[k] * v for k, v in parts.items()) / sum(WEIGHTS[k] for k in parts)
+             "experience": experience_fit(profile["years_experience"], required),
+             # The +1 stops a listing that names a single skill from scoring a perfect 100%.
+             "skills": len(matched) / (len(wanted) + 1) if wanted else UNKNOWN_SKILLS}
+    total = sum(WEIGHTS[k] * v for k, v in parts.items())
 
     notes = []
     if not wanted:
-        notes.append("The listing doesn't name specific skills, so this is based on role and experience.")
-        total = min(total, STRONG - 0.01)
+        notes.append("The search result doesn't list skills, so check the job page.")
     if required is None:
         notes.append("Experience needed isn't stated.")
     elif profile["years_experience"] < required[0]:
         notes.append(f"Asks for {required[0]:g}+ years; your resume shows about {profile['years_experience']:g}.")
-    if target_location and job.location and not _place_ok(target_location, job.location):
-        notes.append(f"Based in {job.location}, not {target_location}.")
-        total -= 0.10
+    if target_location and not place_fits(target_location, job.location):
+        if re.sub(r"\(.*?\)|india|[\s,/]", "", job.location, flags=re.I):
+            notes.append(f"Based in {job.location}, not {target_location}.")
+            total -= 0.25
+        else:
+            notes.append("The listing doesn't name a city.")
+            total -= 0.05
     total = min(max(total, 0), 1)
     label = "Strong match" if total >= STRONG else "Good match" if total >= GOOD else "Partial match"
     return Match(job.title, job.link, job.company, job.location, job.experience, round(total * 100), label,
                  matched[:8], missing[:5], notes)
 
 
-def _place_ok(wanted: str, actual: str) -> bool:
+def place_fits(wanted: str, actual: str) -> bool:
     wanted, actual = wanted.lower().strip(), actual.lower()
     same = {"bangalore": "bengaluru", "bombay": "mumbai", "gurgaon": "gurugram"}
     for old, new in same.items():
@@ -124,9 +131,10 @@ def _place_ok(wanted: str, actual: str) -> bool:
 
 
 def rank(jobs: list[Job], profile: dict, target_role: str = "", target_location: str = "", top: int = 5) -> list[Match]:
-    """Best first. Ties keep the portal's own order. Poor matches are left out."""
+    """Best first. For equal scores the person's own city wins, then the portal's order. Poor matches are left out."""
+    home = profile.get("location") or ""
     matches = [score_job(job, profile, target_role, target_location) for job in unique(jobs)]
-    matches.sort(key=lambda m: -m.score)
+    matches.sort(key=lambda m: (-m.score, not (home and place_fits(home, m.location))))
     return [m for m in matches if m.score >= WEAKEST_SHOWN * 100][:top]
 
 

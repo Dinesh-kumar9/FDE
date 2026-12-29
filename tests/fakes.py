@@ -19,7 +19,7 @@ JOBS_TOKEN = "secret-token-abc123"
 
 requests: list[dict] = []   # every body sent to the fake Gemini
 posted: list[str] = []      # must stay empty: nothing may call post_job
-state = {"gemini_status": 200, "jobs_down": False}
+state = {"gemini_status": 200, "jobs_down": False, "jobs_hiccups": 0}
 
 gemini = FastAPI()
 
@@ -94,7 +94,7 @@ def _chat(body: dict):
     if "suit me" in asked:
         return {"name": "match_resume", "arguments": {}}
     if "jobs" in asked:
-        return {"name": "search_jobs", "arguments": {"keyword": "underwater basket" if "basket" in asked else "AI Engineer"}}
+        return {"name": "search_jobs", "arguments": {"keyword": "underwater basket" if "basket" in asked else "Python Developer" if "python" in asked else "AI Engineer"}}
     if "thank" in asked:
         return "You're welcome!"
     return ("The *AI FDE Accelerator* has two plans:\n- Standard: ₹20,060 including GST\n- With Placement Support: "
@@ -102,28 +102,41 @@ def _chat(body: dict):
 
 
 portal = MCPServer("fake-alumnx-jobs")
+# (title, company, experience, location, work mode, skills), listed the way the real portal lists them.
 _JOBS = [
-    {"job_title": "Senior Java Architect", "company": "LegacySoft", "location": "Pune", "experience": "12-15 years",
-     "description": "Java, Spring Boot, Kafka, Microservices.", "job_link": "https://alumnx.com/jobs/1"},
-    {"job_title": "AI Engineer", "company": "Orchard Labs", "location": "Hyderabad", "experience": "2-4 years",
-     "description": "Python, FastAPI, LangChain, RAG, Docker and vector databases.", "job_link": "https://alumnx.com/jobs/2"},
-    {"job_title": "Python Backend Developer", "company": "PayRail", "location": "Remote", "experience": "3+ years",
-     "description": "Python, FastAPI, PostgreSQL, Docker, AWS.", "job_link": "https://alumnx.com/jobs/3"},
+    ("Senior Java Architect", "LegacySoft", "12-15 yrs", "Pune, India | India", "office", "Java, Spring Boot, Kafka, Microservices"),
+    ("AI Engineer", "Orchard Labs", "2-4 yrs", "Hyderabad, India | India", "hybrid", "Python, FastAPI, Rag, APIS, Vector Databases"),
+    ("Python Backend Engineer", "PayRail", "3+ yrs", "India", "remote", "Python, FastAPI, PostgreSQL, Docker, AWS"),
 ]
 
 
-@portal.tool()
-def search_jobs_by_keyword(keyword: str) -> list[dict]:
-    if state["jobs_down"]:
-        raise RuntimeError("fake outage")
-    return [] if "basket" in keyword else _JOBS[:2]
+def _listing(numbers: list[int], keyword_search: bool) -> str:
+    entries = []
+    for place, n in enumerate(numbers, 1):
+        title, company, experience, location, mode, skills = _JOBS[n]
+        entries.append(f"{place}. **{title}**\n   Mode: {mode} | Location: {location} | Experience: {experience}\n" if keyword_search
+                       else f"{place}. **{title}** at {company}\n   Experience: {experience} | Location: {location} | Skills: {skills}\n")
+        entries[-1] += f"   Apply: https://alumnx.com/jobs/{n + 1}"
+    return "Found jobs:\n\n" + "\n\n".join(entries)
 
 
-@portal.tool()
-def search_jobs_by_resume(resume_text: str) -> list[dict]:
+@portal.tool(structured_output=False)
+def search_jobs_by_keyword(keyword: str, topN: int = 10) -> str:
+    """Exact phrases only, like the real one: "Python Developer" finds nothing here."""
     if state["jobs_down"]:
         raise RuntimeError("fake outage")
-    return _JOBS
+    if state["jobs_hiccups"]:
+        state["jobs_hiccups"] -= 1
+        raise RuntimeError("fake hiccup")
+    found = [n for n, job in enumerate(_JOBS) if keyword.lower() in " ".join(job).lower()][:topN]
+    return _listing(found, True) if found else f'No active jobs found matching "{keyword}".'
+
+
+@portal.tool(structured_output=False)
+def search_jobs_by_resume(resumeText: str, topN: int = 10) -> str:
+    if state["jobs_down"]:
+        raise RuntimeError("fake outage")
+    return _listing([0, 1, 2][:topN], False)
 
 
 @portal.tool()

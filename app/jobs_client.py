@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+from dataclasses import replace
 from typing import Any
 
 from mcp import Client
@@ -69,11 +70,17 @@ async def call(calls: list[tuple[str, dict[str, Any]]]) -> list[Any]:
             raise ToolNotAllowed(f"{tool} is not on the read-only allowlist")
 
     async def one(client: Client, tool: str, arguments: dict[str, Any]) -> Any:
-        try:
-            result = await client.call_tool(tool, arguments)
-        except Exception as exc:
-            return JobsPortalError(_safe(exc))
-        return JobsPortalError(f"{tool} returned an error") if result.is_error else result
+        for attempt in range(2):  # the portal sometimes drops one of several searches; a repeat works
+            try:
+                result = await client.call_tool(tool, arguments)
+                if not result.is_error:
+                    return result
+                problem = JobsPortalError(f"{tool} returned an error")
+            except Exception as exc:
+                problem = JobsPortalError(_safe(exc))
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+        return problem
 
     try:
         async with Client(_url(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
@@ -84,41 +91,81 @@ async def call(calls: list[tuple[str, dict[str, Any]]]) -> list[Any]:
         raise JobsPortalError(_safe(exc)) from None
 
 
+# Words that describe a job in general. The portal matches exact phrases, so
+# "Python Developer" finds nothing while "Python" finds plenty.
+_GENERAL = {"developer", "engineer", "engineering", "job", "jobs", "role", "roles", "opening", "openings", "position",
+            "senior", "junior", "lead", "fresher", "freshers", "intern", "internship", "remote", "hybrid"}
+
+
+def simpler(keyword: str) -> str:
+    """The keyword without general words, or an empty string when nothing would change."""
+    core = " ".join(w for w in keyword.split() if w.lower() not in _GENERAL)
+    return core if core.lower() != keyword.strip().lower() else ""
+
+
 class JobsPortal:
-    """The two searches our agent needs, returning plain Job objects."""
+    """The two searches our agent needs, returning plain Job objects.
+
+    Keyword results come without company or skills. Resume results have both, so
+    when there is a resume we run both searches and fill the gaps by job link.
+    """
 
     def __init__(self) -> None:
         self._schemas: dict[str, dict] = {}
 
-    def by_keyword(self, keyword: str) -> list[Job]:
-        return self._search([(KEYWORD, keyword)])
+    def by_keyword(self, keyword: str, profile: dict | None = None) -> tuple[list[Job], str]:
+        """Jobs for a keyword, and the keyword that worked."""
+        searches = [(KEYWORD, keyword, 40)] + ([(RESUME, profile, 50)] if profile else [])
+        found, *details = self._search(searches)
+        if not found and (shorter := simpler(keyword)):
+            keyword = shorter
+            [found] = self._search([(KEYWORD, keyword, 40)])
+        wanted = {job.link for job in found}
+        return [job for job in merge(found, *details) if job.link in wanted], keyword
 
     def for_profile(self, profile: dict, keywords: list[str]) -> list[Job]:
         """The portal's resume search plus keyword searches, merged."""
-        return self._search([(RESUME, profile), *((KEYWORD, k) for k in keywords)])
+        by_resume, *by_keyword = self._search([(RESUME, profile, 50), *((KEYWORD, k, 15) for k in keywords)])
+        retry = [s for k, found in zip(keywords, by_keyword) if not found and (s := simpler(k))]
+        if retry:
+            by_keyword += self._search([(KEYWORD, k, 15) for k in dict.fromkeys(retry)])
+        return merge(by_resume, *by_keyword)
 
-    def _search(self, searches: list[tuple[str, Any]]) -> list[Job]:
+    def _search(self, searches: list[tuple[str, Any, int]]) -> list[list[Job]]:
+        """One list of jobs per search. Fails only if every search fails."""
         if not self._schemas:
             self._schemas = {t.name: t.input_schema for t in asyncio.run(list_tools()) if t.name in ALLOWED_TOOLS}
-        calls = []
-        for tool, value in searches:
-            arguments = tool_arguments(self._schemas.get(tool, {}), value)
-            if arguments is None:
-                log.warning("Cannot fill the required inputs of %s", tool)
-            else:
-                calls.append((tool, arguments))
+        arguments = [tool_arguments(self._schemas.get(tool, {}), value, limit) for tool, value, limit in searches]
+        calls = [(tool, args) for (tool, _, _), args in zip(searches, arguments) if args is not None]
         if not calls:
             raise JobsPortalError("The portal's search tools have changed")
-        results = asyncio.run(call(calls))
-        failures = [r for r in results if isinstance(r, JobsPortalError)]
-        for failure in failures:
-            log.warning("Jobs search failed: %s", failure)
-        if len(failures) == len(results):
+        results = iter(asyncio.run(call(calls)))
+        out, failures = [], []
+        for (tool, _, _), args in zip(searches, arguments):
+            result = next(results) if args is not None else JobsPortalError(f"Cannot fill the inputs of {tool}")
+            if isinstance(result, JobsPortalError):
+                log.warning("Jobs search failed: %s", result)
+                failures.append(result)
+            out.append([] if isinstance(result, JobsPortalError) else parse_jobs(result))
+        if len(failures) == len(searches):
             raise failures[0]
-        return [job for r in results if not isinstance(r, JobsPortalError) for job in parse_jobs(r)]
+        return out
 
 
-def tool_arguments(schema: dict, value: Any) -> dict[str, Any] | None:
+def merge(*lists: list[Job]) -> list[Job]:
+    """One entry per link, each field taken from whichever result has it."""
+    merged: dict[str, Job] = {}
+    for job in (job for jobs in lists for job in jobs):
+        if known := merged.get(job.link):
+            for name in ("company", "experience", "skills"):
+                setattr(known, name, getattr(known, name) or getattr(job, name))
+            known.location = max(known.location, job.location, key=len)  # the longer one also says remote or office
+        else:
+            merged[job.link] = replace(job)
+    return list(merged.values())
+
+
+def tool_arguments(schema: dict, value: Any, limit: int = 10) -> dict[str, Any] | None:
     """Fill a search tool's inputs from its own schema. None if a required input is unknown."""
     properties: dict[str, dict] = schema.get("properties") or {}
     required = schema.get("required") or []
@@ -131,14 +178,14 @@ def tool_arguments(schema: dict, value: Any) -> dict[str, Any] | None:
             kind = spec.get("type")
             if re.search("skill", name, re.I):
                 filled[name] = value["skills"] if kind == "array" else ", ".join(value["skills"])
-            elif re.search("year|experience", name, re.I) and kind in ("number", "integer"):
-                filled[name] = int(value["years_experience"]) if kind == "integer" else value["years_experience"]
             elif re.search("resume|cv|text|content|profile", name, re.I) and kind in ("string", None) \
                     and not re.search("url|file|path|base64|name", name, re.I):
                 filled[name] = as_text(value)
-            elif re.search("location|city", name, re.I) and name in required:
-                filled[name] = value.get("location", "")
-    return filled if filled and all(r in filled for r in required) else None
+    if not filled or not all(r in filled for r in required):
+        return None
+    if name := next((p for p in properties if re.fullmatch("top_?n|limit|max_?results|count", p, re.I)), None):
+        filled[name] = limit
+    return filled
 
 
 # ---- Reading results. Field names are matched loosely because MCP does not fix them. ----
@@ -148,6 +195,7 @@ _FIELDS = {
     "link": ("link", "job_link", "joblink", "url", "job_url", "joburl", "apply_link", "apply_url", "applyurl", "href"),
     "company": ("company", "company_name", "companyname", "organisation", "organization", "employer"),
     "location": ("location", "job_location", "city", "locations"),
+    "mode": ("mode", "work_mode", "workmode", "workplace_type"),
     "experience": ("experience", "experience_required", "years_of_experience", "experience_level", "exp"),
     "description": ("description", "job_description", "jobdescription", "summary", "details", "snippet"),
     "skills": ("skills", "required_skills", "requiredskills", "key_skills", "tags", "matched_skills", "tech_stack"),
@@ -180,7 +228,7 @@ def _from_data(data: Any) -> list[Job]:
         raw = values["skills"]
         listed = [str(s) for s in raw] if isinstance(raw, list) else re.split(r"[,;|]", str(raw))
         return [Job(title=_flat(values["title"])[:150], link=link, company=_flat(values["company"])[:100],
-                    location=_flat(values["location"])[:100], experience=_flat(values["experience"])[:60],
+                    location=_place(_flat(values["location"]), _flat(values["mode"])), experience=_flat(values["experience"])[:60],
                     description=_flat(values["description"])[:6000], skills=[s.strip() for s in listed if s.strip()][:30])]
     return [job for v in data.values() if isinstance(v, (list, dict)) or (isinstance(v, str) and "http" in v)
             for job in _from_data(v)]
@@ -194,25 +242,45 @@ def _flat(value: Any) -> str:
     return re.sub(r"<[^>]+>", " ", str(value)).strip()
 
 
+def _place(location: str, mode: str) -> str:
+    """'Hyderabad, India | India' and 'office' become 'Hyderabad, India (on-site)'."""
+    parts = list(dict.fromkeys(p.strip() for p in location.split("|") if p.strip()))
+    parts = [p for p in parts if not any(p != other and p in other for other in parts)]
+    mode = {"office": "on-site", "onsite": "on-site"}.get(mode.strip().lower(), mode.strip().lower())
+    return (" / ".join(parts) + (f" ({mode})" if mode else "")).strip()[:100]
+
+
 def _from_text(text: str) -> list[Job]:
-    """Jobs written as prose or Markdown: one block of lines per link."""
+    """The portal's own format, and similar ones:
+
+    1. **AI Engineer** at Acme
+       Experience: 2-5 yrs | Location: Pune, India | India | Skills: Python, RAG
+       Apply: https://alumnx.com/jobs/57937cd2
+    """
     jobs = []
-    for block in re.split(r"\n\s*\n|\n(?=\s*(?:\d+[.)]|#+|[-*])\s+\S)", text):
+    for block in re.split(r"\n\s*\n|\n(?=\s*(?:\d+[.)]|#+)\s+\S)", text):
         link = re.search(r"https?://[^\s<>()\[\]\"']+", block)
         if not link:
             continue
         found = dict.fromkeys(_FIELDS, "")
-        for key, value in re.findall(r"^\W*([A-Za-z ]{2,25}?)\W*:\s*(.+)$", block, flags=re.M):
-            for name, options in _FIELDS.items():
-                if key.strip().lower().replace(" ", "_") in options and not found[name]:
-                    found[name] = value.strip(" *")
+        # A "|" starts a new field only when a "Name:" follows; places contain it too.
+        for part in re.split(r"\n|\s\|\s(?=[A-Z][A-Za-z ]{1,24}:)", block):
+            if pair := re.match(r"\W*([A-Za-z ]{2,25}?)\W*:\s*(.+)$", part.strip()):
+                key = pair.group(1).strip().lower().replace(" ", "_")
+                for name, options in _FIELDS.items():
+                    if key in options and not found[name]:
+                        found[name] = pair.group(2).strip(" *")
+        heading = re.search(r"\*\*(.+?)\*\*(?:\s+at\s+(.+))?", block)
+        markdown = re.search(r"\[([^\]]+)\]\(http", block)
         if not found["title"]:
-            markdown = re.search(r"\[([^\]]+)\]\(http", block)
-            first = next((line for line in block.splitlines() if re.search(r"[A-Za-z]{3}", re.sub(r"https?://\S+", "", line))), "")
-            found["title"] = markdown.group(1) if markdown else re.sub(r"https?://\S+", "", first)
-        title = re.sub(r"^\W*\d*[.)]?\s*", "", found["title"]).strip(" *#:-–|()[]")
+            first = next((line for line in block.splitlines() if re.search(r"[A-Za-z]{3}", line)), "")
+            found["title"] = (markdown or heading).group(1) if markdown or heading else re.sub(r"https?://\S+", "", first)
+        if heading and heading.group(2) and not found["company"]:
+            found["company"] = heading.group(2).strip()
+        title = re.sub(r"^\W*\d*[.)]?\s*", "", found["title"]).strip(" *#:-–|[]")
         if title:
             jobs.append(Job(title=title[:150], link=link.group(0).rstrip(".,;"), company=found["company"][:100],
-                            location=found["location"][:100], experience=found["experience"][:60],
-                            description=block[:6000], skills=[s.strip() for s in found["skills"].split(",") if s.strip()]))
+                            location=_place(found["location"], found["mode"]), experience=found["experience"][:60],
+                            description=found["description"][:6000],
+                            skills=[s.strip() for s in found["skills"].split(",") if s.strip()][:30]))
     return jobs

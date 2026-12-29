@@ -125,7 +125,8 @@ def _split_sections(draft: str) -> tuple[str, list[dict]]:
 def _use_tool(name: str, args: dict, turn: Turn, reply: Reply, portal: JobsPortal) -> dict:
     try:
         if name == "search_jobs":
-            return _search_jobs(str(args.get("keyword", "")).strip()[:80], turn, reply, portal)
+            return _search_jobs(str(args.get("keyword", "")).strip()[:80], str(args.get("location") or "")[:60],
+                                turn, reply, portal)
         if name == "match_resume":
             return _match_resume(str(args.get("target_role") or "")[:80], str(args.get("location") or "")[:60],
                                  turn, reply, portal)
@@ -143,23 +144,33 @@ def _use_tool(name: str, args: dict, turn: Turn, reply: Reply, portal: JobsPorta
     return {"error": "Unknown tool or missing input."}
 
 
-def _search_jobs(keyword: str, turn: Turn, reply: Reply, portal: JobsPortal) -> dict:
+def _search_jobs(keyword: str, location: str, turn: Turn, reply: Reply, portal: JobsPortal) -> dict:
     if not keyword:
         return {"error": "A keyword is needed."}
-    found = matching.unique(portal.by_keyword(keyword))
+    found, used = portal.by_keyword(keyword, turn.profile)
+    found = matching.unique(found)
     if turn.profile:
-        ranked = [matching.score_job(job, turn.profile, target_role=keyword) for job in found]
+        ranked = [matching.score_job(job, turn.profile, keyword, location) for job in found]
         cards = [m.as_dict() for m in sorted(ranked, key=lambda m: -m.score)[:5]]
     else:
         cards = [{"title": j.title, "link": j.link, "company": j.company, "location": j.location,
-                  "experience": j.experience} for j in found[:5]]
-    return _show(cards, reply, total=len(found))
+                  "experience": j.experience}
+                 for j in sorted(found, key=lambda j: bool(location) and not matching.place_fits(location, j.location))[:5]]
+    result = _show(cards, reply, total=len(found))
+    notes = []
+    if used != keyword:
+        notes.append(f"No listing contains the exact phrase '{keyword}', so these are for '{used}'.")
+    if location and not any(matching.place_fits(location, j.location) for j in found):
+        notes.append(f"None of them name {location} or are remote.")
+    if notes and cards:
+        result["tell_the_user"] = " ".join(notes)
+    return result
 
 
 def _match_resume(role: str, location: str, turn: Turn, reply: Reply, portal: JobsPortal) -> dict:
     if not turn.profile:
         return {"error": "No resume on file. Ask the user to attach one with the paperclip button (PDF or Word)."}
-    keywords = [role] if role else turn.profile["search_keywords"]
+    keywords = ([role] if role else turn.profile["search_keywords"]) + ([location] if location else [])
     found = matching.unique(portal.for_profile(turn.profile, keywords))
     cards = [m.as_dict() for m in matching.rank(found, turn.profile, role, location)]
     return _show(cards, reply, total=len(found))

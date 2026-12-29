@@ -56,8 +56,9 @@ TOOLS = [
         "type": "function", "name": "search_jobs",
         "description": "Search the Alumnx jobs portal by a role or skill. Use for requests like 'any React jobs?'.",
         "parameters": {"type": "object", "properties": {
-            "keyword": {"type": "string", "description": "One short role or skill, e.g. 'Data Scientist'."}},
-            "required": ["keyword"]},
+            "keyword": {"type": "string", "description": "One short role or skill. The portal matches exact phrases, "
+                                                             "so prefer 'Python' over 'Python developer'."},
+            "location": {"type": "string", "description": "City the user asked for, if any."}}, "required": ["keyword"]},
     },
     {
         "type": "function", "name": "match_resume",

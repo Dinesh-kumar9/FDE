@@ -120,8 +120,8 @@ def test_system_prompt_never_changes_so_it_can_be_cached(guest, new_client):
 def test_resume_gives_ranked_jobs_with_portal_links(guest):
     _, response = upload(guest, docx(RESUME))
     jobs = response.json()["reply"]["jobs"]
-    # The portal listed Java first. The resume covers 4 of 5 Python skills, 4 of 6 AI skills and no Java.
-    assert [j["title"] for j in jobs] == ["Python Backend Developer", "AI Engineer"]
+    # The portal listed Java first. The resume covers 4 of 5 Python skills, 3 of 5 AI skills and no Java.
+    assert [j["title"] for j in jobs] == ["Python Backend Engineer", "AI Engineer"]
     assert [j["link"] for j in jobs] == ["https://alumnx.com/jobs/3", "https://alumnx.com/jobs/2"]
     assert jobs[0]["score"] > jobs[1]["score"]
     assert "Python" in jobs[0]["matched"] and jobs[0]["missing"] == ["AWS"] and "RAG" in jobs[1]["missing"]
@@ -169,6 +169,30 @@ def test_keyword_search_and_no_results(guest):
     assert reply["jobs"][0]["link"].startswith("https://alumnx.com/jobs/")
     _, reply = chat(guest, "Any basket jobs?")
     assert "jobs" not in reply and "didn't find" in reply["content"]
+
+
+def test_keyword_results_are_completed_from_the_resume_search(guest):
+    """The portal's keyword results have no company or skills."""
+    _, reply = chat(guest, "Any AI jobs?")
+    assert (reply["jobs"][0]["title"], reply["jobs"][0]["company"]) == ("AI Engineer", "")
+    upload(guest, docx(RESUME))
+    _, reply = chat(guest, "Any AI jobs?")
+    [job] = reply["jobs"]
+    assert (job["company"], job["location"]) == ("Orchard Labs", "Hyderabad, India (hybrid)")
+    assert "Python" in job["matched"] and job["missing"] == ["RAG", "Vector databases"]
+
+
+def test_a_phrase_with_no_results_is_searched_again_in_simpler_words(guest):
+    chat(guest, "Any python jobs?")
+    [result] = [step for body in fakes.requests if "tools" in body for step in body["input"] if step["type"] == "function_result"]
+    note = json.loads(result["result"][0]["text"])["tell_the_user"]
+    assert "'Python Developer'" in note and "'Python'" in note
+
+
+def test_one_failed_search_is_repeated(guest):
+    fakes.state["jobs_hiccups"] = 1
+    _, reply = chat(guest, "Any AI jobs?")
+    assert reply["jobs"]
 
 
 def test_personal_portal_link_is_never_logged(guest, caplog):

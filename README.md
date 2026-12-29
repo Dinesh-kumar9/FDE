@@ -45,13 +45,17 @@ Every model call goes through [app/gemini.py](app/gemini.py), which records its 
 
 ## How jobs are ranked
 
-Showing the portal's results unchanged would not tell anyone why a job fits. [app/matching.py](app/matching.py) merges the portal's resume search with keyword searches for the person's likely roles, removes duplicates, and scores each job:
+Showing the portal's results unchanged would not tell anyone why a job fits. [app/matching.py](app/matching.py) merges the portal's resume search with keyword searches for the person's likely roles. It fills gaps by job link, because keyword results come without a company or skills. Then it scores each job:
 
 | Part | Weight | How |
 |---|---|---|
-| Skills | 60% | Skills in the listing that the resume shows. Different spellings count as one ("k8s" and "Kubernetes"). |
+| Skills | 60% | Skills in the listing that the resume shows. Different spellings count as one ("k8s" and "Kubernetes"), and PostgreSQL proves SQL. |
 | Role | 25% | Overlap between the job title and the person's roles or the role they asked for. |
 | Experience | 15% | Full marks inside the range asked for. Too little experience costs more than too much. |
+
+If the person asks for a city, a job elsewhere loses 25 points and one that only says "India" loses 5. Remote jobs lose nothing.
+
+The portal matches exact phrases: "Python Developer" finds nothing while "Python" finds plenty. When a phrase finds nothing, the app searches again with the simpler word and tells the person.
 
 The scoring is plain arithmetic, not a model call, so it is free, repeatable and explainable. Weak matches are left out, even if that means showing none. Job links are copied from the portal and never pass through the model.
 

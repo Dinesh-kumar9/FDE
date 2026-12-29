@@ -82,6 +82,42 @@ def test_portal_results_are_read_in_any_likely_shape(structured, text):
     assert (job.title, job.company, job.link) == ("AI Engineer", "Acme", "https://alumnx.com/jobs/7")
 
 
+def test_real_portal_format():
+    """Copied from the portal's two searches. Locations contain the same "|" that separates the fields."""
+    def read(text):
+        return jobs_client.parse_jobs(SimpleNamespace(structured_content=None, content=[SimpleNamespace(text=text)]))
+    by_resume = read("1. **AI Automation Engineer** at DataBeat\n   Experience: 0-3 yrs | Location: Hyderabad, India | India | "
+                     "Skills: Python, SQL, LangChain\n   Apply: https://alumnx.com/jobs/7896e8d9\n\n"
+                     "2. **Data Scientist** at Acme\n   Experience: Fresher | Location: Delhi, India | Bengaluru, India\n"
+                     "   Apply: https://alumnx.com/jobs/1")
+    by_keyword = read("1. **AI Automation Engineer**\n   Mode: office | Location: Hyderabad, India | India | Experience: 0-3 yrs\n"
+                      "   Apply: https://alumnx.com/jobs/7896e8d9")
+    assert by_resume[1].location == "Delhi, India / Bengaluru, India" and by_resume[1].skills == []
+    assert jobs_client.merge(by_keyword, by_resume[:1]) == [
+        Job("AI Automation Engineer", "https://alumnx.com/jobs/7896e8d9", "DataBeat", "Hyderabad, India (on-site)", "0-3 yrs",
+            skills=["Python", "SQL", "LangChain"])]
+    assert read('No active jobs found matching "Python Developer".') == []
+
+
+def test_simpler_keyword_keeps_what_matters():
+    assert jobs_client.simpler("Senior Python Developer") == "Python"
+    assert jobs_client.simpler("Data Scientist") == "" and jobs_client.simpler("Engineer") == ""
+
+
+def test_the_city_asked_for_comes_first():
+    jobs = [Job("Python Developer", f"https://x.in/{i}", location=place, experience="2-4 yrs", skills=["Python", "FastAPI"])
+            for i, place in enumerate(["Hyderabad, India (hybrid)", "India (on-site)", "Bengaluru, India (hybrid)", "India (remote)"])]
+    ranked = matching.rank(jobs, PROFILE, target_location="Bangalore")
+    assert [m.link[-1] for m in ranked] == ["2", "3", "1", "0"]
+    assert "not Bangalore" in ranked[3].notes[-1] and "doesn't name a city" in ranked[2].notes[-1]
+
+
+def test_a_skill_proves_the_broader_one():
+    job = Job("Engineer", "https://x.in/1", skills=["SQL", "Python", "Kafka"])
+    match = matching.score_job(job, {**PROFILE, "skills": ["PostgreSQL", "FastAPI"]})
+    assert (match.matched, match.missing) == (["SQL", "Python"], ["Kafka"])
+
+
 def test_unsafe_links_are_dropped():
     result = SimpleNamespace(structured_content=[{"title": "X", "link": "javascript:alert(1)"}], content=[])
     assert jobs_client.parse_jobs(result) == []
@@ -91,7 +127,7 @@ def test_search_inputs_follow_the_portal_schema():
     def schema(required, **properties):
         return {"properties": {k: {"type": v} for k, v in properties.items()}, "required": required}
     args = jobs_client.tool_arguments
-    assert args(schema(["query"], query="string", limit="integer"), "AI") == {"query": "AI"}
+    assert args(schema(["keyword"], keyword="string", topN="number"), "AI", 40) == {"keyword": "AI", "topN": 40}
     assert args(schema(["skills"], skills="array"), PROFILE) == {"skills": PROFILE["skills"]}
     assert "Python" in args(schema(["resume_text"], resume_text="string"), PROFILE)["resume_text"]
     assert args(schema(["resume_url"], resume_url="string"), PROFILE) is None  # unknown input: do not guess

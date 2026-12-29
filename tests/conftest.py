@@ -18,7 +18,7 @@ from app import main  # noqa: E402
 def reset():
     main._attempts.clear()
     fakes.requests.clear()
-    fakes.state.update(gemini_status=200, jobs_down=False)
+    fakes.state.update(gemini_status=200, jobs_down=False, jobs_hiccups=0)
     yield
     assert fakes.posted == [], "post_job was called"
 
