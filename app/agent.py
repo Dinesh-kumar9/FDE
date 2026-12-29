@@ -42,7 +42,8 @@ class Reply:
     corrected: bool = False                              # the source check caught something
 
 
-def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal) -> Reply:
+def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal, model: str = "") -> Reply:
+    model = model or settings.chat_model
     reply = Reply()
     steps = [_text_step(role, text) for role, text in turn.history]
     steps.append(_text_step("user", _with_context(turn)))
@@ -56,7 +57,7 @@ def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal) -> Reply:
             choice = {"allowed_tools": {"mode": "any", "tools": ["match_resume"]}}
         elif step == MAX_STEPS - 1:
             choice = "none"  # stop using tools and answer
-        result = _ask(gemini, steps, "chat" if step == 0 else "chat_after_tool", choice)
+        result = _ask(gemini, model, steps, "chat" if step == 0 else "chat_after_tool", choice)
         steps.extend(result.steps)
         if not result.tool_calls:
             draft = result.text
@@ -77,7 +78,7 @@ def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal) -> Reply:
             "[Automatic check, not from the user] These details are not in the Knowledge Base, the chat or the tool "
             f"results: {'; '.join(problems)}. Rewrite your last reply for the user with the correct details from the "
             "sources, or without them. Do not mention this check.")))
-        text, reply.sections = _split_sections(_ask(gemini, steps, "chat_fix", "none").text)
+        text, reply.sections = _split_sections(_ask(gemini, model, steps, "chat_fix", "none").text)
         if source_check.unsupported(text, known):
             text = ""
     if not text:
@@ -88,8 +89,8 @@ def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal) -> Reply:
     return reply
 
 
-def _ask(gemini: Gemini, steps: list[dict], stage: str, tool_choice) -> ModelReply:
-    return gemini.run(stage=stage, model=settings.chat_model, system=prompts.agent_system(), tools=prompts.TOOLS,
+def _ask(gemini: Gemini, model: str, steps: list[dict], stage: str, tool_choice) -> ModelReply:
+    return gemini.run(stage=stage, model=model, system=prompts.agent_system(), tools=prompts.TOOLS,
                       input=steps, tool_choice=tool_choice, thinking=settings.chat_thinking)
 
 

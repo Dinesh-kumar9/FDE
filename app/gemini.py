@@ -1,11 +1,12 @@
 """One place for every Gemini call, so no call can skip the token ledger."""
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from google import genai
-from google.genai import errors
+from google.genai import types
 
 from .config import settings
 from .pricing import cost_usd
@@ -43,7 +44,9 @@ class Gemini:
     def __init__(self, record: Recorder, client: Any = None):
         if client is None and not settings.gemini_api_key:
             raise ModelUnavailable("GEMINI_API_KEY is not set")
-        self._client = client or genai.Client(api_key=settings.gemini_api_key)
+        # Two tries, not the SDK's silent five: with a usage limit those look like a frozen app.
+        self._client = client or genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=2)))
         self._record = record
 
     def run(self, *, stage: str, model: str, input: Any, system: str | None = None, tools: list | None = None,
@@ -68,13 +71,12 @@ class Gemini:
 
         started = time.monotonic()
         try:
-            result = self._client.interactions.create(timeout=60, **body)
-        except errors.APIError as exc:
-            log.warning("Gemini %s failed: status %s", stage, getattr(exc, "code", "?"))
-            raise ModelUnavailable(f"Gemini returned an error during {stage}") from exc
-        except Exception as exc:  # timeouts and connection errors come from the HTTP layer
-            log.warning("Gemini %s failed: %s", stage, type(exc).__name__)
-            raise ModelUnavailable(f"Gemini could not be reached during {stage}") from exc
+            result = self._client.interactions.create(timeout=30, **body)
+        except Exception as exc:  # error replies, timeouts and connection problems
+            status = getattr(exc, "status_code", None)
+            limit = re.search(r"limit: ([\w ,]+)", str(exc)) if status == 429 else None
+            reason = f"usage limit reached ({limit.group(1)})" if limit else f"{type(exc).__name__}, status {status}"
+            raise ModelUnavailable(f"{model} failed during {stage}: {reason}") from exc
 
         self._save_usage(stage, model, result.usage, int((time.monotonic() - started) * 1000))
         steps = result.steps or []

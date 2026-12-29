@@ -19,7 +19,7 @@ JOBS_TOKEN = "secret-token-abc123"
 
 requests: list[dict] = []   # every body sent to the fake Gemini
 posted: list[str] = []      # must stay empty: nothing may call post_job
-state = {"gemini_status": 200, "jobs_down": False, "jobs_hiccups": 0}
+state = {"gemini_status": 200, "jobs_down": False, "jobs_hiccups": 0, "limited_model": ""}
 
 gemini = FastAPI()
 
@@ -31,6 +31,9 @@ async def interactions(version: str, request: Request):
     if state["gemini_status"] != 200:
         return JSONResponse({"error": {"code": state["gemini_status"], "message": "fake outage", "status": "UNAVAILABLE"}},
                             status_code=state["gemini_status"])
+    if state["limited_model"] == body["model"]:
+        message = f"Rate limit exceeded for model {body['model']} (limit: 20 requests per day on Free Tier). Please retry in 11h."
+        return JSONResponse({"error": {"message": message}}, status_code=429)
     output = _structured(body) if "response_format" in body else _chat(body)
     steps = [{"type": "thought", "signature": "c2ln"}]
     if isinstance(output, dict):

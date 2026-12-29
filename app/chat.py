@@ -89,9 +89,8 @@ def answer(db: Session, user: User, conversation: Conversation, text: str,
                                       "Please send your resume as a PDF or Word (.docx) file.")
         else:
             prompt = f"[The user attached a resume; its profile is above.]\n{text}" if resume_file else text
-            result = agent.run_turn(
-                agent.Turn(message=prompt, history=[_for_model(m) for m in past], memories=memories, profile=profile,
-                           resume_just_uploaded=bool(resume_file)), gemini, portal)
+            result = _run_turn(agent.Turn(message=prompt, history=[_for_model(m) for m in past], memories=memories,
+                                          profile=profile, resume_just_uploaded=bool(resume_file)), gemini)
     except ModelUnavailable as exc:
         log.warning("Turn failed: %s", exc)
         db.rollback()
@@ -110,6 +109,15 @@ def answer(db: Session, user: User, conversation: Conversation, text: str,
     conversation.updated_at = now()
     db.commit()
     return question, message
+
+
+def _run_turn(turn: agent.Turn, gemini: Gemini) -> agent.Reply:
+    """Start the turn again on the smaller model if the main one is down or has reached its limit."""
+    try:
+        return agent.run_turn(turn, gemini, portal)
+    except ModelUnavailable as exc:
+        log.warning("%s. Trying %s.", exc, settings.small_model)
+        return agent.run_turn(turn, gemini, portal, model=settings.small_model)
 
 
 def _title(text: str) -> str:

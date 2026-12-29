@@ -27,9 +27,16 @@ from app.pricing import PRICES  # noqa: E402
 def ask(case: dict) -> dict:
     calls = []
     started = time.monotonic()
+    turn = agent.Turn(message=case["ask"], history=[tuple(h) for h in case.get("history", [])])
     try:
-        reply = agent.run_turn(agent.Turn(message=case["ask"], history=[tuple(h) for h in case.get("history", [])]),
-                               Gemini(calls.append), JobsPortal())
+        try:
+            reply = agent.run_turn(turn, Gemini(calls.append), JobsPortal())
+        except ModelUnavailable as exc:
+            if "per minute" not in str(exc):
+                raise
+            time.sleep(60)
+            started = time.monotonic()
+            reply = agent.run_turn(turn, Gemini(calls.append), JobsPortal())
     except ModelUnavailable as exc:
         return {"case": case, "text": "", "problems": [f"no answer: {exc}"], "calls": calls, "seconds": 0, "corrected": False}
     problems = [f"missing: {p}" for p in case["must"] if not re.search(p, reply.text, re.I)]
@@ -44,6 +51,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=config.settings.chat_model, choices=sorted(PRICES))
     parser.add_argument("--only", default="")
+    parser.add_argument("--workers", type=int, default=4, help="questions asked at the same time")
     args = parser.parse_args()
     object.__setattr__(config.settings, "chat_model", args.model)
     cases = json.loads((ROOT / "evals" / "questions.json").read_text(encoding="utf-8"))
@@ -54,7 +62,7 @@ def main() -> int:
         return 1
 
     first = ask(cases[0])  # alone, so the Knowledge Base is cached before the rest run together
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(args.workers) as pool:
         results = [first, *pool.map(ask, cases[1:])]
 
     calls = [c for r in results for c in r["calls"]]

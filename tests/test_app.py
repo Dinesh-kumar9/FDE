@@ -278,6 +278,15 @@ def test_gemini_outage_keeps_no_half_finished_message(guest):
     assert guest.get(f"/api/conversations/{conversation}/messages").json() == []
 
 
+def test_smaller_model_answers_when_the_main_one_reaches_its_limit(guest, caplog):
+    fakes.state["limited_model"] = "gemini-helium"
+    conversation, reply = chat(guest, "What are the fees?")
+    assert "20,060" in reply["content"]
+    assert len(guest.get(f"/api/conversations/{conversation}/messages").json()) == 2
+    assert [b["model"] for b in fakes.requests if "tools" in b] == ["gemini-helium"] * 2 + ["gemini-3.5-flash-lite"]
+    assert "20 requests per day on Free Tier" in caplog.text  # the owner can see why
+
+
 def test_budget_stops_spending_even_after_chats_are_deleted(guest, monkeypatch):
     conversation, _ = chat(guest, "What are the fees?")
     guest.delete(f"/api/conversations/{conversation}")
