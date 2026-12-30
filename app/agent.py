@@ -80,7 +80,8 @@ def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal, model: str = "") ->
             contents.append(said("user", (
                 "[Automatic step, not from the user] More passages, for what you said was missing:\n"
                 f"<passages>\n{_more_passages(topics, reply, gemini)}\n</passages>\n"
-                "Now write the full reply again, with the answer if it is here. The user has not seen your last reply, "
+                "Now write your reply to the user's latest message again, with the answer if it is here. Answer only what "
+                "that message asks, without repeating facts from earlier replies. The user has not seen your last draft, "
                 "so don't write 'still' or refer to it.")))
         else:
             results = []
