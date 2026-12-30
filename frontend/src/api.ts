@@ -29,7 +29,8 @@ export type Counts = Record<Rating, number>;
 export type Satisfaction = { rating: Rating; source: "human" | "ai" };
 export type Analytics = {
   totals: Totals & {
-    questions: number; conversations: number; cost_per_question: number; median_wait_ms: number; not_answered: number; corrected: number;
+    questions: number; deleted_questions: number; conversations: number; cost_per_question: number; tokens_per_question: number;
+    median_wait_ms: number; not_answered: number; corrected: number;
   };
   daily: { date: string; questions: number; cost_usd: number; tokens: number }[];
   categories: (Counts & { name: string; count: number })[];

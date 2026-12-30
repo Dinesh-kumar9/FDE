@@ -382,6 +382,22 @@ def test_dashboard_has_every_required_number(guest, admin):
     assert sum(s["cost_usd"] for s in data["stages"]) == pytest.approx(data["totals"]["cost_usd"], abs=1e-5)
 
 
+def test_cost_per_question_stays_right_when_a_chat_is_deleted(guest, admin):
+    def data():
+        return admin.get("/api/admin/analytics?days=all").json()
+    conversation, _ = chat(guest, "What are the fees?")
+    before = data()["totals"]
+    guest.delete(f"/api/conversations/{conversation}")
+    now_ = data()
+    after = now_["totals"]
+    for number in ("cost_usd", "questions", "cost_per_question", "tokens_per_question"):  # its cost stays, so its question does too
+        assert after[number] == before[number], number
+    assert after["deleted_questions"] == before["deleted_questions"] + 1
+    assert sum(d["questions"] for d in now_["daily"]) == after["questions"]
+    setup = sum(s["cost_usd"] for s in now_["stages"] if s["stage"] == "Preparing the Knowledge Base")  # done once, not per question
+    assert after["cost_per_question"] == pytest.approx((after["cost_usd"] - setup) / after["questions"], abs=2e-6)
+
+
 # ---- Safety ----
 
 def test_only_the_team_sees_the_dashboard(guest, new_client):

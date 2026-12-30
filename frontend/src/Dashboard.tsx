@@ -45,10 +45,12 @@ export function Dashboard() {
 function Content({ data, onChat, onResolve }: { data: Analytics; onChat: (id: string) => void; onResolve: (ids: number[], r: boolean) => void }) {
   const t = data.totals;
   if (!t.questions && !data.conversations.length) return <p className="card">No chats in this period. Try a longer range.</p>;
+  const chats = `in ${count(t.conversations)} ${t.conversations === 1 ? "chat" : "chats"}`;
   const tiles = [
-    ["Questions asked", count(t.questions), `in ${count(t.conversations)} ${t.conversations === 1 ? "chat" : "chats"}`],
+    ["Questions asked", count(t.questions), t.deleted_questions
+      ? `${count(t.questions - t.deleted_questions)} ${chats}, ${count(t.deleted_questions)} in deleted chats` : chats],
     ["Estimated cost", money(t.cost_usd), `${money(t.cost_per_question)} per question`],
-    ["Tokens used", count(t.total_tokens), t.questions ? `${count(Math.round(t.total_tokens / t.questions))} per question` : ""],
+    ["Tokens used", count(t.total_tokens), `${count(t.tokens_per_question)} per question`],
     ["Typical wait", `${(t.median_wait_ms / 1000).toFixed(1)} s`, "median time for the model to reply"],
     ["Mistakes caught", count(t.corrected), "replies fixed by the source check before sending"],
     ["Not in Knowledge Base", count(t.not_answered), "questions to consider adding"],

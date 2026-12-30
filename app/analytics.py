@@ -72,14 +72,17 @@ def dashboard(db: Session, days: int | None) -> dict:
 
     calls, messages = rows(ModelCall), rows(Message)
     questions = [m for m in messages if m.role == "user"]
+    # A deleted chat takes its messages with it but not its cost, so its questions are counted from the ledger.
+    deleted = {c.query_id: c.created_at for c in calls if c.query_id and c.conversation_id is None}
+    asked = len(questions) + len(deleted)
     replies = {m.id for m in messages if m.role == "assistant"}
     human = {f.message_id: f for f in db.scalars(select(HumanFeedback)) if f.message_id in replies}
     ai = {e.message_id: e for e in db.scalars(select(AiEvaluation)) if e.message_id in replies}
     both = [i for i in human if i in ai]
 
     per_day: dict = defaultdict(lambda: {"questions": 0, "cost_usd": 0.0, "tokens": 0})
-    for m in questions:
-        per_day[m.created_at.astimezone(IST).date()]["questions"] += 1
+    for moment in [*(m.created_at for m in questions), *deleted.values()]:
+        per_day[moment.astimezone(IST).date()]["questions"] += 1
     for c in calls:
         day = per_day[c.created_at.astimezone(IST).date()]
         day["cost_usd"] += c.cost_usd
@@ -97,11 +100,13 @@ def dashboard(db: Session, days: int | None) -> dict:
         categories[e.category][e.sentiment] += 1
 
     missing = rows(MissingAnswer)
-    total = totals(calls)
+    answering = totals([c for c in calls if c.query_id])  # without preparing the Knowledge Base, which happens once
     return {
         "totals": {
-            **total, "questions": len(questions), "conversations": len({m.conversation_id for m in messages}),
-            "cost_per_question": round(total["cost_usd"] / len(questions), 6) if questions else 0,
+            **totals(calls), "questions": asked, "deleted_questions": len(deleted),
+            "conversations": len({m.conversation_id for m in messages}),
+            "cost_per_question": round(answering["cost_usd"] / asked, 6) if asked else 0,
+            "tokens_per_question": round(answering["total_tokens"] / asked) if asked else 0,
             "median_wait_ms": int(median(waits.values())) if waits else 0,
             "not_answered": len(missing),
             "corrected": len({c.query_id for c in calls if c.stage == "chat_fix"}),
