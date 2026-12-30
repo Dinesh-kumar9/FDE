@@ -10,11 +10,13 @@ from statistics import median
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import curriculum
 from .agent import IST
 from .db import AiEvaluation, Conversation, HumanFeedback, Message, MissingAnswer, ModelCall, User
 
 RATINGS = ("happy", "neutral", "not_happy")
 STAGES = {"chat": "Reply", "chat_after_tool": "Reply after using a tool", "chat_fix": "Correction after source check",
+          "search": "Finding passages", "index": "Preparing the Knowledge Base",
           "resume_profile": "Reading a resume", "labelling": "Question type and sentiment"}
 
 
@@ -87,7 +89,7 @@ def dashboard(db: Session, days: int | None) -> dict:
 
     waits: dict[int, int] = defaultdict(int)
     for c in calls:
-        if c.stage != "labelling":  # runs after the reply, so nobody waits for it
+        if c.stage not in ("labelling", "index"):  # run after the reply or at start-up, so nobody waits for them
             waits[c.query_id] += c.latency_ms
 
     categories: dict[str, Counter] = defaultdict(Counter)
@@ -102,6 +104,7 @@ def dashboard(db: Session, days: int | None) -> dict:
             "cost_per_question": round(total["cost_usd"] / len(questions), 6) if questions else 0,
             "median_wait_ms": int(median(waits.values())) if waits else 0,
             "not_answered": len(missing),
+            "corrected": len({c.query_id for c in calls if c.stage == "chat_fix"}),
         },
         "daily": [{"date": d.isoformat(), **{k: round(v, 6) for k, v in per_day[d].items()}} for d in span],
         "categories": sorted(({"name": n, "count": c.total(), **{r: c[r] for r in RATINGS}}
@@ -114,6 +117,7 @@ def dashboard(db: Session, days: int | None) -> dict:
         },
         "stages": by_stage(calls),
         "missing": _missing(missing),
+        "skill_gaps": _skill_gaps(messages, dict(db.execute(select(Conversation.id, Conversation.user_id)).all())),
         "conversations": _conversations(db, messages, calls, human, ai),
     }
 
@@ -126,6 +130,22 @@ def _missing(rows: list[MissingAnswer]) -> list[dict]:
     out = [{"ids": [m.id for m in group], "topic": group[0].topic, "question": group[0].question, "count": len(group),
             "resolved": resolved, "created_at": group[0].created_at.isoformat()} for (resolved, _), group in groups.items()]
     return sorted(out, key=lambda g: (g["resolved"], -g["count"]))
+
+
+def _skill_gaps(messages: list[Message], owners: dict[str, str]) -> dict:
+    """What matched jobs ask for that the people they were matched to don't have, and whether Alumnx teaches it."""
+    people: dict[str, set] = defaultdict(set)
+    jobs: dict[str, set] = defaultdict(set)
+    everyone = set()
+    for m in messages:
+        for job in m.extras.get("jobs", []):
+            if "score" in job:  # ranked against a resume
+                everyone.add(owners[m.conversation_id])
+                for skill in job["missing"]:
+                    people[skill].add(owners[m.conversation_id])
+                    jobs[skill].add(job["link"])
+    rows = [{"skill": s, "people": len(people[s]), "jobs": len(jobs[s]), "week": curriculum.weeks().get(s)} for s in jobs]
+    return {"people": len(everyone), "skills": sorted(rows, key=lambda r: (-r["people"], -r["jobs"], r["skill"]))[:10]}
 
 
 def _conversations(db: Session, messages, calls, human, ai) -> list[dict]:

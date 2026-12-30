@@ -6,6 +6,7 @@ right; it only proves that no price, date, time, link, email or phone number was
 made up.
 """
 import re
+from itertools import combinations
 
 MONTHS = {name: i for i, name in enumerate(
     "jan feb mar apr may jun jul aug sep oct nov dec".split(), start=1)}
@@ -67,6 +68,13 @@ def facts(text: str) -> dict[tuple, str]:
         link = re.sub(r"^https?://(?:www\.)?|^www\.", "", m.group(0).lower()).rstrip("/.,;:!?")
         add("link", link, m)
     return found
+
+
+def worked_out(reply: str, sources: str) -> list[str]:
+    """Differences between the listed amounts in a reply. Models get simple subtraction wrong; code doesn't."""
+    known = facts(sources)
+    amounts = sorted({value for kind, value in facts(reply) if kind == "amount" and (kind, value) in known}, reverse=True)
+    return [f"{a:,.0f} minus {b:,.0f} is {a - b:,.0f}" for a, b in combinations(amounts[:4], 2)]
 
 
 def unsupported(reply: str, sources: str) -> list[str]:

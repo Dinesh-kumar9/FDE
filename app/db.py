@@ -2,11 +2,13 @@
 import uuid
 from datetime import datetime, timezone
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, create_engine,
-                        event, types)
+                        event, text, types)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .config import settings
+from .gemini import DIMENSIONS
 
 
 def now() -> datetime:
@@ -132,6 +134,18 @@ class MissingAnswer(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
+class KnowledgeChunk(Base):
+    """One passage of the Knowledge Base and its embedding. app/retrieval.py fills and searches this table."""
+    __tablename__ = "knowledge_chunks"
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[str] = mapped_column(String(64))  # changes with the document, the chunking or the embedding model
+    section: Mapped[str] = mapped_column(String(5))
+    title: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    # No index on purpose: with a few dozen rows, comparing all of them is exact and just as fast.
+    embedding: Mapped[list[float]] = mapped_column(Vector(DIMENSIONS).with_variant(JSON(), "sqlite"))
+
+
 class Memory(Base):
     """Short facts a user asked for or that help later chats."""
     __tablename__ = "memories"
@@ -164,7 +178,8 @@ def make_engine(url: str):
         def _enforce_foreign_keys(connection, _):
             connection.execute("PRAGMA foreign_keys=ON")
         return engine
-    return create_engine(url, pool_pre_ping=True, pool_recycle=280)
+    # Neon and others share connections between clients, which breaks statements prepared on an earlier one.
+    return create_engine(url, pool_pre_ping=True, pool_recycle=280, connect_args={"prepare_threshold": None})
 
 
 engine = make_engine(settings.database_url)
@@ -172,4 +187,7 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
 def create_tables() -> None:
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)

@@ -48,8 +48,9 @@ function Content({ data, onChat, onResolve }: { data: Analytics; onChat: (id: st
   const tiles = [
     ["Questions asked", count(t.questions), `in ${count(t.conversations)} ${t.conversations === 1 ? "chat" : "chats"}`],
     ["Estimated cost", money(t.cost_usd), `${money(t.cost_per_question)} per question`],
-    ["Tokens used", count(t.total_tokens), `${percent(t.cached_tokens, t.input_tokens)} of input was cached`],
+    ["Tokens used", count(t.total_tokens), t.questions ? `${count(Math.round(t.total_tokens / t.questions))} per question` : ""],
     ["Typical wait", `${(t.median_wait_ms / 1000).toFixed(1)} s`, "median time for the model to reply"],
+    ["Mistakes caught", count(t.corrected), "replies fixed by the source check before sending"],
     ["Not in Knowledge Base", count(t.not_answered), "questions to consider adding"],
   ];
   return (
@@ -59,20 +60,24 @@ function Content({ data, onChat, onResolve }: { data: Analytics; onChat: (id: st
         <Feelings data={data.satisfaction} />
         <Topics rows={data.categories} />
       </div>
+      <div className="cols">
       <section className="card">
-        <h2>Questions the Knowledge Base can't answer</h2>
+        <h2>Questions to add to the Knowledge Base</h2>
+        <p className="muted">People asked these and the assistant had no answer.</p>
         {data.missing.length ? <ul className="missing">{data.missing.map((m) => (
           <li key={m.ids[0]} className={m.resolved ? "done" : ""}><div><b>{m.topic}</b><p>{m.question}</p></div>
             <span className="muted">Asked {m.count === 1 ? "once" : `${m.count} times`}, last {day(m.created_at).toLowerCase()}</span>
             <button className="plain" onClick={() => onResolve(m.ids, !m.resolved)}>{m.resolved ? "Reopen" : "Mark as added"}</button></li>))}</ul>
-          : <p className="muted">None in this period.</p>}
+          : <p>None in this period.</p>}
       </section>
+      <SkillGaps data={data.skill_gaps} />
+      </div>
       <div className="cols">
         <Columns title="Questions per day" rows={data.daily.map((d) => ({ date: d.date, value: d.questions }))} format={count} />
         <Columns title="Estimated cost per day" rows={data.daily.map((d) => ({ date: d.date, value: d.cost_usd }))} format={money} />
       </div>
       <section className="card"><h2>Tokens and cost by stage</h2><StageTable stages={data.stages} />
-        <p className="muted">Costs are estimates from Google's list prices. Cached tokens are part of input.</p></section>
+        <p className="muted">Costs are estimates from Google's list prices.</p></section>
       <section className="card">
         <h2>Chats</h2>
         <div className="scroll"><table>
@@ -119,6 +124,21 @@ function Feelings({ data }: { data: Analytics["satisfaction"] }) {
   );
 }
 
+function SkillGaps({ data }: { data: Analytics["skill_gaps"] }) {
+  return (
+    <section className="card">
+      <h2>Skills people are missing for the jobs they want</h2>
+      <p className="muted">From portal jobs matched to {count(data.people)} {data.people === 1 ? "resume" : "resumes"}. Shows what the Accelerator already covers.</p>
+      {data.skills.length ? <div className="scroll"><table>
+        <thead><tr><th>Skill</th><th className="n">People without it</th><th className="n">Jobs asking for it</th><th>In the Accelerator</th></tr></thead>
+        <tbody>{data.skills.map((s) => (
+          <tr key={s.skill}><td>{s.skill}</td><td className="n">{count(s.people)}</td><td className="n">{count(s.jobs)}</td>
+            <td>{s.week ? <span className="week">Week {s.week}</span> : <span className="muted">Not covered</span>}</td></tr>))}</tbody>
+      </table></div> : <p>Appears once someone sends a resume.</p>}
+    </section>
+  );
+}
+
 function Topics({ rows }: { rows: Analytics["categories"] }) {
   const most = Math.max(...rows.map((r) => r.count), 1);
   return (
@@ -126,7 +146,7 @@ function Topics({ rows }: { rows: Analytics["categories"] }) {
       <h2>What people ask about</h2>
       {rows.length ? <ul className="bars">{rows.map((r) => (
         <li key={r.name} title={`${r.name}: ${r.count} questions, ${r.not_happy} where the user seemed not happy`}>
-          <span>{r.name}</span><div><i style={{ width: `${(r.count / most) * 100}%` }} /><b>{count(r.count)}</b></div></li>))}</ul>
+          <span>{r.name}</span><div><i style={{ width: `${(r.count / most) * 100}%` }} /><b>{count(r.count)}</b>{r.not_happy > 0 && <small>{r.not_happy} not happy</small>}</div></li>))}</ul>
         : <p className="muted">Question types appear a few seconds after each reply.</p>}
     </section>
   );

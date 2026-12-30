@@ -8,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 from . import prompts
 from .config import settings
-from .gemini import Gemini, ModelUnavailable
+from .gemini import Gemini, ModelUnavailable, said
 
 Category = Enum("Category", {name: name for name in prompts.CATEGORIES}, type=str)
 
@@ -25,12 +25,13 @@ class Label(BaseModel):
     reason: str
 
 
-def label(gemini: Gemini, history: list[tuple[str, str]], question: str, answer: str) -> Label:
+def label(gemini: Gemini, history: list[tuple[str, str]], question: str, answer: str, model: str = "") -> Label:
     earlier = "\n".join(f"{role}: {text[:400]}" for role, text in history[-6:])
     reply = gemini.run(
-        stage="labelling", model=settings.small_model, thinking="minimal", schema=Label.model_json_schema(),
+        stage="labelling", model=model or settings.small_model, thinking="minimal", schema=Label.model_json_schema(),
         max_output_tokens=300, system=prompts.LABELLER_SYSTEM,
-        input=f"<earlier>\n{earlier}\n</earlier>\n<latest>\nuser: {question[:1500]}\nassistant: {answer[:1500]}\n</latest>")
+        contents=[said("user", f"<earlier>\n{earlier}\n</earlier>\n<latest>\nuser: {question[:1500]}\n"
+                               f"assistant: {answer[:1500]}\n</latest>")])
     try:
         return Label.model_validate_json(reply.text)
     except ValidationError as exc:

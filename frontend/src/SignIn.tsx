@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api, User } from "./api";
+import { Icon } from "./ui";
 
 export function AccountForm({ mode, onDone }: { mode: "login" | "register"; onDone: (u: User) => void }) {
   const [error, setError] = useState("");
@@ -37,10 +38,14 @@ export function SignIn({ onDone }: { onDone: (u: User) => void }) {
       <section>
         <img src="/icon.svg" alt="" width="52" height="52" />
         <h1>Chat with Alumnx AI Labs</h1>
-        <p>Ask about programs, fees and AI careers, or send your resume to find jobs that fit.</p>
+        <ul className="points">
+          <li><Icon name="book" />Answers about programs, fees and AI careers, each with its source</li>
+          <li><Icon name="file" />Jobs ranked against your resume, with the skills to learn next</li>
+          <li><Icon name="chart" />Tokens and cost shown for every reply</li>
+        </ul>
         <button className="primary" onClick={guest}>Start chatting as a guest</button>
         {error && <p className="error" role="alert">{error}</p>}
-        <p className="or">or use an account to see your chats on any device</p>
+        <p className="or">or sign in to see your chats on any device. Alumnx team: sign in here to open the dashboard.</p>
         <AccountForm key={mode} mode={mode} onDone={onDone} />
         <button className="link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
           {mode === "login" ? "Create a new account" : "I already have an account"}</button>

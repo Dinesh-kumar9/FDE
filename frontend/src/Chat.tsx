@@ -1,6 +1,7 @@
 import { KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, ApiError, Conversation, count, day, Message, money, MyData, Rating, Usage, User } from "./api";
+import { api, ApiError, ask, Conversation, count, day, Message, money, MyData, Rating, Usage, User } from "./api";
 import { Bubble } from "./Bubble";
+import { Source, SourcePanel } from "./Passage";
 import { AccountForm } from "./SignIn";
 import { Icon, Panel } from "./ui";
 import { StageTable, TokenLine } from "./Usage";
@@ -8,7 +9,7 @@ import { StageTable, TokenLine } from "./Usage";
 const STARTERS = ["What programs do you offer?", "Which plan includes placement support?", "How do I move from software to AI?",
   "Show me AI Engineer jobs"];
 const MAX_FILE = 5 * 1024 * 1024;
-type Pending = { text: string; file: File | null; error?: string };
+type Pending = { text: string; file: File | null; step?: string; error?: string };
 type Props = { user: User; onUser: (u: User) => void; onSignOut: () => void };
 
 export function Chat({ user, onUser, onSignOut }: Props) {
@@ -22,6 +23,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("");
   const [panel, setPanel] = useState<"me" | "usage" | number | null>(null); // a number is a query id
+  const [source, setSource] = useState<Source | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -85,8 +87,9 @@ export function Chat({ user, onUser, onSignOut }: Props) {
         form.append("text", body);
         payload = form;
       }
-      const result = await api<{ question: Message; reply: Message; conversation: Conversation }>(
-        `/conversations/${id}/${attachment ? "resume" : "messages"}`, "POST", payload);
+      const result = await ask<{ question: Message; reply: Message; conversation: Conversation }>(
+        `/conversations/${id}/${attachment ? "resume" : "messages"}`, payload,
+        (step) => current.current === id && setPending((p) => p && { ...p, step }));
       setChats((list) => [result.conversation, ...list.filter((c) => c.id !== id)]);
       if (current.current === id) {
         setMessages((m) => [...m, result.question, result.reply]);
@@ -108,6 +111,10 @@ export function Chat({ user, onUser, onSignOut }: Props) {
       setNotice("");
       box.current?.focus();
     }
+  };
+  const trySample = async () => {
+    const data = await fetch("/sample-resume.pdf").then((r) => r.blob()).catch(fail);
+    if (data) send("", new File([data], "Sample resume (made up).pdf", { type: "application/pdf" }));
   };
   const remove = async (id: string) => {
     if (!confirm("Delete this chat? This can't be undone.")) return;
@@ -153,7 +160,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
         <header className="bar">
           <button className="icon back" onClick={() => setShowList(true)} aria-label="All chats"><Icon name="back" /></button>
           <img src="/icon.svg" alt="" width="38" height="38" />
-          <div className="who"><h2>Alumnx assistant</h2><p aria-live="polite">{busy ? "typing…" : title ?? "AI assistant, online"}</p></div>
+          <div className="who"><h2>Alumnx assistant</h2><p aria-live="polite">{busy ? pending.step ? `${pending.step}…` : "typing…" : title ?? "AI assistant, online"}</p></div>
           {open && messages.length > 0 && <button className="icon" onClick={() => setPanel("usage")} aria-label="Tokens and cost of this chat" title="Tokens and cost of this chat"><Icon name="info" /></button>}
         </header>
 
@@ -163,9 +170,12 @@ export function Chat({ user, onUser, onSignOut }: Props) {
             {!messages.length && !pending && !open && (
               <div className="welcome">
                 <h2>Hi! What would you like to know?</h2>
-                <p>I can answer questions about Alumnx programs, talk through AI careers, and find jobs that fit your resume.</p>
-                <div>{STARTERS.map((s) => <button key={s} onClick={() => send(s, null)}>{s}</button>)}
-                  <button onClick={() => picker.current?.click()}><Icon name="clip" size={18} />Match my resume to jobs</button></div>
+                <p>Ask in any language. I answer from the Alumnx Knowledge Base and show you the source.</p>
+                <div>{STARTERS.map((s) => <button key={s} onClick={() => send(s, null)}>{s}</button>)}</div>
+                <h3>Find jobs that fit you</h3>
+                <p>Send a resume and I'll rank jobs from the Alumnx portal, with what you have and what to learn for each.</p>
+                <div><button className="lead" onClick={() => picker.current?.click()}><Icon name="clip" size={18} />Send my resume</button>
+                  <button onClick={trySample}><Icon name="file" size={18} />Try a made-up resume</button></div>
               </div>)}
             {messages.map((m) => {
               const label = day(m.created_at);
@@ -174,7 +184,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
               return (
                 <div key={m.id}>
                   {divider && <p className="date">{label}</p>}
-                  <Bubble message={m} onInfo={() => setPanel(m.query_id)}
+                  <Bubble message={m} onSource={setSource} onInfo={() => setPanel(m.query_id)}
                     onRated={(rating: Rating | null) => setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, rating } : x)))} />
                 </div>);
             })}
@@ -188,7 +198,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
                     <button onClick={() => send(pending.text, pending.file)}>Try again</button>
                     <button onClick={() => { setText(pending.text); setPending(null); box.current?.focus(); }}>Edit message</button></div>
                   : <div className="row theirs"><div className="bubble typing" aria-label="Typing">
-                    <i /><i /><i />{pending.file && <span>Reading your resume and checking jobs</span>}</div></div>}
+                    <i /><i /><i />{pending.step && <span key={pending.step}>{pending.step}</span>}</div></div>}
               </>)}
             <div ref={end} />
           </div>
@@ -208,6 +218,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
         </form>
       </main>
 
+      {source && <SourcePanel source={source} onClose={() => setSource(null)} />}
       {panel === "me" && <Me user={user} onUser={onUser} onSignOut={onSignOut} onClose={() => setPanel(null)} />}
       {panel !== null && panel !== "me" && open && <UsagePanel chat={open} query={panel === "usage" ? null : panel} onClose={() => setPanel(null)} />}
     </div>
@@ -228,7 +239,7 @@ function UsagePanel({ chat, query, onClose }: { chat: string; query: number | nu
       {part && <><TokenLine total={part.total} /><h3>By stage</h3><StageTable stages={part.stages} /></>}
       {query === null && usage && <><h3>By question</h3><ul className="queries">{usage.queries.map((q) => (
         <li key={q.query_id}><span>{q.question}</span><b>{money(q.total.cost_usd)}</b><small>{count(q.total.total_tokens)} tokens</small></li>))}</ul></>}
-      <p className="muted">Costs are estimates from Google's list prices. Cached input is text Gemini has seen recently, billed at a lower rate.</p>
+      <p className="muted">Costs are estimates from Google's list prices.{(part?.total.cached_tokens ?? 0) > 0 && " Cached input is text Gemini has seen recently, billed at a lower rate."}</p>
     </Panel>
   );
 }

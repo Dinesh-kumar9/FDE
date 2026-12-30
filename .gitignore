@@ -8,3 +8,4 @@ resumes/
 *.db
 test-results/
 .pytest_cache/
+.neon

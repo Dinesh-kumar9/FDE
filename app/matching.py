@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from . import skills
 
 WEIGHTS = {"skills": 0.60, "role": 0.25, "experience": 0.15}
-STRONG, GOOD, WEAKEST_SHOWN = 0.65, 0.45, 0.30
+STRONG, GOOD, WEAKEST_SHOWN = 65, 45, 30
 _SAME = {"developer": "engineer", "dev": "engineer", "programmer": "engineer", "sde": "engineer", "swe": "engineer",
          "ml": "machine learning", "genai": "generative ai", "fde": "forward deployed engineer",
          "fullstack": "full stack", "frontend": "front end", "backend": "back end"}
@@ -45,6 +45,7 @@ class Match:
     matched: list[str]
     missing: list[str]
     notes: list[str]
+    points: dict[str, int]    # what the score is made of; always adds up to it
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -100,7 +101,7 @@ def score_job(job: Job, profile: dict, target_role: str = "", target_location: s
              "experience": experience_fit(profile["years_experience"], required),
              # The +1 stops a listing that names a single skill from scoring a perfect 100%.
              "skills": len(matched) / (len(wanted) + 1) if wanted else UNKNOWN_SKILLS}
-    total = sum(WEIGHTS[k] * v for k, v in parts.items())
+    points = {k: round(100 * WEIGHTS[k] * parts[k]) for k in WEIGHTS}
 
     notes = []
     if not wanted:
@@ -112,14 +113,14 @@ def score_job(job: Job, profile: dict, target_role: str = "", target_location: s
     if target_location and not place_fits(target_location, job.location):
         if re.sub(r"\(.*?\)|india|[\s,/]", "", job.location, flags=re.I):
             notes.append(f"Based in {job.location}, not {target_location}.")
-            total -= 0.25
+            points["location"] = -25
         else:
             notes.append("The listing doesn't name a city.")
-            total -= 0.05
-    total = min(max(total, 0), 1)
-    label = "Strong match" if total >= STRONG else "Good match" if total >= GOOD else "Partial match"
-    return Match(job.title, job.link, job.company, job.location, job.experience, round(total * 100), label,
-                 matched[:8], missing[:5], notes)
+            points["location"] = -5
+    score = max(sum(points.values()), 0)
+    label = "Strong match" if score >= STRONG else "Good match" if score >= GOOD else "Partial match"
+    return Match(job.title, job.link, job.company, job.location, job.experience, score, label,
+                 matched[:8], missing[:5], notes, points)
 
 
 def place_fits(wanted: str, actual: str) -> bool:
@@ -135,7 +136,7 @@ def rank(jobs: list[Job], profile: dict, target_role: str = "", target_location:
     home = profile.get("location") or ""
     matches = [score_job(job, profile, target_role, target_location) for job in unique(jobs)]
     matches.sort(key=lambda m: (-m.score, not (home and place_fits(home, m.location))))
-    return [m for m in matches if m.score >= WEAKEST_SHOWN * 100][:top]
+    return [m for m in matches if m.score >= WEAKEST_SHOWN][:top]
 
 
 def unique(jobs: list[Job]) -> list[Job]:

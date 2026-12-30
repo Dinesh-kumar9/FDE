@@ -11,14 +11,15 @@ os.environ.update(DATABASE_URL=os.environ.get("TEST_DATABASE_URL") or f"sqlite:/
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import main  # noqa: E402
+from app import main, retrieval  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def reset():
     main._attempts.clear()
     fakes.requests.clear()
-    fakes.state.update(gemini_status=200, jobs_down=False, jobs_hiccups=0, limited_model="")
+    fakes.state.update(gemini_status=200, hanging=0, embedding_status=200, jobs_down=False, jobs_hiccups=0, limited_model="")
+    retrieval._state["paused_until"] = 0
     yield
     assert fakes.posted == [], "post_job was called"
 

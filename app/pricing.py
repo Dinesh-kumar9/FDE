@@ -23,6 +23,7 @@ PRICES = {
     "gemini-4-hydrogen": Price(1.50, 0.075, 7.50),
     "gemini-3.5-flash-lite": Price(0.30, 0.03, 2.50),
     "gemini-3.1-flash-lite": Price(0.25, 0.025, 1.50),
+    "gemini-embedding-2": Price(0.20, 0.20, 0.00),
 }
 
 

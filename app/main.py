@@ -1,14 +1,17 @@
 """HTTP API, and the built web app when it is present."""
+import json
 import logging
+import queue
 import re
 import secrets
+import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
@@ -18,25 +21,26 @@ from . import analytics, chat, kb, resume
 from .auth import (COOKIE, admin_user, check_password, current_user, end_session, ensure_admin, get_db, hash_password,
                    optional_user, start_session)
 from .config import ROOT, settings
-from .db import (AiEvaluation, Conversation, HumanFeedback, Memory, Message, MissingAnswer, ResumeProfile, User,
-                 create_tables)
+from .db import (AiEvaluation, Conversation, HumanFeedback, Memory, Message, MissingAnswer, ResumeProfile, SessionLocal,
+                 User, create_tables)
 from .pricing import PRICES
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger(__name__)
 
 Rating = Literal["happy", "neutral", "not_happy"]
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    for model in (settings.chat_model, settings.small_model):
-        if model not in PRICES:
+    for model in (settings.chat_model, settings.small_model, settings.backup_model):
+        if model and model not in PRICES:
             raise RuntimeError(f"Add {model} to app/pricing.py first, or its cost would not be tracked.")
-    kb.sections()
     create_tables()
     ensure_admin()
+    chat.prepare()
     if settings.secure_cookies and settings.database_url.startswith("sqlite"):
-        logging.getLogger(__name__).warning("DATABASE_URL is not set: chats will be lost when this server restarts.")
+        log.warning("DATABASE_URL is not set: chats will be lost when this server restarts.")
     yield
 
 
@@ -227,24 +231,59 @@ class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=settings.max_message_chars)
 
 
-def _answer(db, user, conversation, background, text, resume_file=None) -> dict:
-    question, reply = chat.answer(db, user, conversation, text, resume_file)
-    background.add_task(chat.evaluate, user.id, conversation.id, question.id, reply.id)
-    return {"question": _message(question), "reply": _message(reply), "conversation": _conversation(conversation, reply.content[:90])}
+def _answer(db: Session, user: User, conversation: Conversation, text: str,
+            resume_file: tuple[str, str] | None = None) -> StreamingResponse:
+    """Send one JSON object per line: each step the agent takes, then the result or an error.
+
+    The work runs in its own thread, so a reply is still saved if the person closes the page.
+    """
+    user_id, conversation_id = user.id, conversation.id
+    db.close()  # don't hold a connection while the model works
+    lines: queue.Queue[dict] = queue.Queue()
+
+    def work() -> None:
+        try:
+            with SessionLocal() as db:
+                conversation = db.get(Conversation, conversation_id)
+                question, reply = chat.answer(db, db.get(User, user_id), conversation, text, resume_file,
+                                              on_step=lambda step: lines.put({"step": step}))
+                ids = question.id, reply.id
+                lines.put({"result": {"question": _message(question), "reply": _message(reply),
+                                      "conversation": _conversation(conversation, reply.content[:90])}})
+        except HTTPException as exc:
+            lines.put({"error": exc.detail, "status": exc.status_code})
+        except Exception:
+            log.exception("Turn failed")
+            lines.put({"error": "Something went wrong. Please try again.", "status": 500})
+        else:
+            chat.evaluate(user_id, conversation_id, *ids)  # after the reply, so nobody waits for it
+
+    threading.Thread(target=work, name="turn", daemon=True).start()
+    first = lines.get()
+    if "error" in first:
+        raise HTTPException(first["status"], first["error"])
+
+    def stream():
+        line = first
+        while "step" in line:
+            yield json.dumps(line) + "\n"
+            line = lines.get()
+        yield json.dumps(line) + "\n"
+    return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
 
 
 @app.post("/api/conversations/{conversation_id}/messages")
-def send_message(body: NewMessage, background: BackgroundTasks, conversation: Conversation = Depends(own_conversation),
+def send_message(body: NewMessage, conversation: Conversation = Depends(own_conversation),
                  user: User = Depends(current_user), db: Session = Depends(get_db)):
     text = body.text.strip()
     if not text:
         raise HTTPException(422, "Please type a message.")
     chat.check_limits(db, user)
-    return _answer(db, user, conversation, background, text)
+    return _answer(db, user, conversation, text)
 
 
 @app.post("/api/conversations/{conversation_id}/resume")
-def send_resume(background: BackgroundTasks, file: UploadFile = File(), text: str = Form(default="", max_length=settings.max_message_chars),
+def send_resume(file: UploadFile = File(), text: str = Form(default="", max_length=settings.max_message_chars),
                 conversation: Conversation = Depends(own_conversation), user: User = Depends(current_user),
                 db: Session = Depends(get_db)):
     chat.check_limits(db, user)
@@ -253,7 +292,7 @@ def send_resume(background: BackgroundTasks, file: UploadFile = File(), text: st
         content = resume.extract_text(name, file.file.read(settings.max_resume_bytes + 1))
     except resume.ResumeError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return _answer(db, user, conversation, background, text.strip() or "Here is my resume. Which jobs suit me?", (name, content))
+    return _answer(db, user, conversation, text.strip() or "Here is my resume. Which jobs suit me?", (name, content))
 
 
 class Feedback(BaseModel):
@@ -271,6 +310,14 @@ def give_feedback(message_id: int, body: Feedback, user: User = Depends(current_
         db.add(HumanFeedback(message_id=message_id, conversation_id=message.conversation_id, rating=body.rating))
     db.commit()
     return {"rating": body.rating}
+
+
+@app.get("/api/kb/{number}", dependencies=[Depends(current_user)])
+def read_source(number: str):
+    """A Knowledge Base section, so people can check an answer against the original."""
+    if number not in kb.sections():
+        raise HTTPException(404, "That section doesn't exist.")
+    return {"title": kb.sections()[number], "text": kb.passage(number)}
 
 
 # ---- Dashboard (Alumnx team only) ----

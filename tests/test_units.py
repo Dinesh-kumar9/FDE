@@ -1,10 +1,11 @@
 """The parts that are plain logic: matching, source check, prices and portal formats."""
 import asyncio
+import re
 from types import SimpleNamespace
 
 import pytest
 
-from app import jobs_client, kb, matching, resume, skills, source_check
+from app import chunks, curriculum, jobs_client, kb, matching, resume, retrieval, skills, source_check
 from app.matching import Job
 from app.pricing import cost_usd
 
@@ -29,6 +30,33 @@ def test_true_facts_pass(reply):
 ])
 def test_made_up_facts_are_caught(reply, caught):
     assert source_check.unsupported(reply, kb.text()) == [caught]
+
+
+def test_subtraction_is_done_in_code():
+    """The real model once answered ₹4,994 and once ₹4,990."""
+    reply = "Standard is ₹20,060 and Placement Support is ₹25,000, so ₹4,994 more."
+    assert source_check.unsupported(reply, kb.text()) == ["₹4,994"]
+    assert source_check.worked_out(reply, kb.text()) == ["25,000 minus 20,060 is 4,940"]
+
+
+def test_chunks_cover_the_whole_document_and_never_cut_a_table():
+    found = chunks.all_chunks()
+    joined = "\n".join(f"{c.title}\n{c.text}" for c in found)
+    important = [re.sub(r"^#+ (\d(\.\d)? )?", "", line) for line in kb.text().splitlines() if re.match(r"#|\|", line)]
+    assert len(important) > 100 and all(line in joined for line in important)  # every heading and table row
+    assert sum(len(c.text) for c in found) > 0.93 * len(kb.text())  # the rest is headings and blank lines
+    assert max(len(c.text) for c in found) < 3000
+    [weeks] = [c for c in found if "**Week 1**" in c.text]
+    assert "**Week 6**" in weeks.text and weeks.title.endswith("AI FDE Accelerator > Curriculum, week by week")
+    [plans] = [c for c in found if c.title.endswith("The two plans")]
+    assert plans.number == "3.1" and "₹20,060" in plans.text and "We do not guarantee a job" in plans.text
+    [mentorship] = [c for c in found if c.number == "3.2"]
+    assert mentorship.title.endswith("> Personalised AI Mentorship for Senior Professionals")  # named after all of it
+
+
+def test_keyword_search_puts_rare_words_first():
+    assert retrieval.by_keywords("solar drone", chunks.all_chunks())[0].number == "5.5"
+    assert retrieval.by_keywords("ఆఫీసు", chunks.all_chunks()) == []  # nothing in common, so nothing is offered
 
 
 def test_cost_counts_cached_and_thinking_tokens():
@@ -116,6 +144,20 @@ def test_a_skill_proves_the_broader_one():
     job = Job("Engineer", "https://x.in/1", skills=["SQL", "Python", "Kafka"])
     match = matching.score_job(job, {**PROFILE, "skills": ["PostgreSQL", "FastAPI"]})
     assert (match.matched, match.missing) == (["SQL", "Python"], ["Kafka"])
+
+
+def test_score_is_the_sum_of_its_parts():
+    for place in ("", "Pune"):
+        for skills_listed in (["Python"], ["Python", "FastAPI", "Kafka"], []):
+            match = matching.score_job(Job("Python Developer", "https://x.in/1", location="Hyderabad, India", experience="4+ yrs",
+                                           skills=skills_listed), PROFILE, target_location=place)
+            assert match.score == sum(match.points.values()) and ("location" in match.points) == bool(place)
+
+
+def test_curriculum_weeks_come_from_the_knowledge_base():
+    weeks = curriculum.weeks()
+    assert (weeks["LLM APIs"], weeks["LangGraph"], weeks["Guardrails"], weeks["RAG"], weeks["MCP"]) == (1, 2, 3, 4, 6)
+    assert "Python" not in weeks and "Kubernetes" not in weeks
 
 
 def test_unsafe_links_are_dropped():

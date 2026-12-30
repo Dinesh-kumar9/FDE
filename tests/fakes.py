@@ -6,9 +6,13 @@ good the real answers are; evals/run_evals.py measures that.
 
 Run `python -m tests.fakes` to try the web app without any keys.
 """
+import asyncio
 import json
+import math
+import re
 import threading
 import time
+import zlib
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -17,45 +21,64 @@ from mcp.server import MCPServer
 
 JOBS_TOKEN = "secret-token-abc123"
 
-requests: list[dict] = []   # every body sent to the fake Gemini
+requests: list[dict] = []   # every body sent to the fake Gemini, except embeddings
+embedded: list[list[str]] = []  # the texts of each embedding request
 posted: list[str] = []      # must stay empty: nothing may call post_job
-state = {"gemini_status": 200, "jobs_down": False, "jobs_hiccups": 0, "limited_model": ""}
+state = {"gemini_status": 200, "hanging": 0, "embedding_status": 200, "jobs_down": False, "jobs_hiccups": 0, "limited_model": ""}
 
 gemini = FastAPI()
 
 
-@gemini.post("/{version}/interactions")
-async def interactions(version: str, request: Request):
-    body = await request.json()
+@gemini.post("/{version}/models/{model}:generateContent")
+async def generate(version: str, model: str, request: Request):
+    body = await request.json() | {"model": model}
     requests.append(body)
     if state["gemini_status"] != 200:
         return JSONResponse({"error": {"code": state["gemini_status"], "message": "fake outage", "status": "UNAVAILABLE"}},
                             status_code=state["gemini_status"])
-    if state["limited_model"] == body["model"]:
-        message = f"Rate limit exceeded for model {body['model']} (limit: 20 requests per day on Free Tier). Please retry in 11h."
-        return JSONResponse({"error": {"message": message}}, status_code=429)
-    output = _structured(body) if "response_format" in body else _chat(body)
-    steps = [{"type": "thought", "signature": "c2ln"}]
-    if isinstance(output, dict):
-        steps.append({"type": "function_call", "id": f"call_{len(requests)}", **output})
-    else:
-        steps.append({"type": "model_output", "content": [{"type": "text", "text": output}]})
+    if state["hanging"]:
+        state["hanging"] -= 1
+        await asyncio.sleep(3)
+    if state["limited_model"] == model:
+        message = "You exceeded your current quota. Quota: GenerateRequestsPerDayPerProjectPerModel-FreeTier, limit: 20"
+        return JSONResponse({"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED"}}, status_code=429)
+    output = _structured(body) if "responseJsonSchema" in body["generationConfig"] else _chat(body)
+    part = {"functionCall": {"id": f"call_{len(requests)}", **output}} if isinstance(output, dict) else {"text": output}
     size = len(json.dumps(body)) // 4
-    cached = 8000 if "system_instruction" in body and len(requests) > 1 and size > 8000 else 0
-    usage = {"total_input_tokens": size, "total_cached_tokens": cached, "total_output_tokens": 60,
-             "total_thought_tokens": 40, "total_tokens": size + 100}
-    return {"id": f"int_{len(requests)}", "object": "interaction", "model": body["model"], "usage": usage,
-            "status": "requires_action" if isinstance(output, dict) else "completed", "steps": steps}
+    usage = {"promptTokenCount": size, "cachedContentTokenCount": 8000 if len(requests) > 1 and size > 8000 else 0,
+             "candidatesTokenCount": 60, "thoughtsTokenCount": 40, "totalTokenCount": size + 100}
+    return {"candidates": [{"content": {"role": "model", "parts": [part | {"thoughtSignature": "c2ln"}]}, "finishReason": "STOP"}],
+            "usageMetadata": usage, "modelVersion": model}
+
+
+@gemini.post("/{version}/models/{model}:batchEmbedContents")
+async def embeddings(version: str, model: str, request: Request):
+    """Texts that share words get similar vectors. Real embeddings also match meaning."""
+    body = await request.json()
+    texts = [r["content"]["parts"][0]["text"] for r in body["requests"]]
+    embedded.append(texts)
+    if state["embedding_status"] != 200:
+        return JSONResponse({"error": {"code": state["embedding_status"], "message": "fake outage", "status": "UNAVAILABLE"}},
+                            status_code=state["embedding_status"])
+    vectors = []
+    for text in texts:
+        vector = [0.0] * body["requests"][0]["outputDimensionality"]
+        for word in set(re.findall(r"\w{4,}", text.lower())):
+            vector[zlib.crc32(word.encode()) % len(vector)] += 1.0
+        length = math.hypot(*vector)
+        vectors.append({"values": [x / length for x in vector]})
+    return {"embeddings": vectors, "usageMetadata": {"promptTokenCount": sum(map(len, texts)) // 4}}
 
 
 def _structured(body: dict) -> str:
-    if "search_keywords" in body["response_format"]["schema"]["properties"]:
+    text = body["contents"][0]["parts"][0]["text"]
+    if "search_keywords" in body["generationConfig"]["responseJsonSchema"]["properties"]:
         return json.dumps({
-            "is_resume": "groceries" not in body["input"], "headline": "Backend engineer", "years_experience": 3,
+            "is_resume": "groceries" not in text, "headline": "Backend engineer", "years_experience": 3,
             "skills": ["Python", "FastAPI", "PostgreSQL", "Docker", "LangChain", "REST APIs"], "roles": ["Software Engineer"],
             "search_keywords": ["AI Engineer", "Python Developer"], "qualifications": ["B.Tech Computer Science"],
             "location": "Hyderabad"})
-    latest = body["input"].split("<latest>")[1].lower()
+    latest = text.split("<latest>")[1].lower()
     asked = latest.split("assistant:")[0]
     category = ("Jobs and resume" if "job" in asked or "resume" in asked else "Programs and fees" if "fee" in asked or
                 "refund" in asked else "Curriculum and schedule" if "week" in asked else "About Alumnx")
@@ -64,12 +87,11 @@ def _structured(body: dict) -> str:
 
 
 def _chat(body: dict):
-    last = body["input"][-1]
-    text = last["content"][0]["text"] if last["type"] == "user_input" else ""
-    asked = text.split("</resume_profile>")[-1].split("</memory>")[-1].lower()
-    config = body.get("generation_config", {})
-    if last["type"] == "function_result":
-        result = json.loads(last["result"][0]["text"])
+    last = body["contents"][-1]["parts"][-1]
+    text = last.get("text", "")
+    asked = re.split(r"</(?:passages|memory|resume_profile|app_note)>", text)[-1].lower()
+    if "functionResponse" in last:
+        result = last["functionResponse"]["response"]
         if "error" in result:
             return "I can't reach the jobs portal right now. Please try again in a few minutes."
         if result.get("jobs"):
@@ -78,26 +100,28 @@ def _chat(body: dict):
                 f" The main gap is {best['missing'][0]}." if best.get("missing") else "")
         if "jobs" in result:
             return "I didn't find a suitable job for that. Want to try another role?"
-        if "logged" in result:
-            return ("I don't have information about refunds. The team can help on WhatsApp at +91 99490 14298 or at "
-                    "support@alumnx.com.")
         return "Got it, I'll remember that."
-    if isinstance(config.get("tool_choice"), dict):
-        return {"name": "match_resume", "arguments": {}}
+    if body["toolConfig"]["functionCallingConfig"]["mode"] == "ANY":
+        return {"name": "match_resume", "args": {}}
     if "[automatic check" in asked:
-        return "The Standard plan is *₹20,060* including GST.\n[[KB: 3.1]]" if "₹18,500" in text else "It costs ₹99,999."
+        return "It costs ₹99,999." if "₹88,888" in text else "The Standard plan is *₹20,060* including GST.\n[[KB: 3.1]]"
     if "wrong price" in asked:
         return "The Standard plan is ₹18,500.\n[[KB: 3.1]]"
     if "stubborn" in asked:
         return "It costs ₹88,888."
-    if "refund" in asked:
-        return {"name": "flag_missing_info", "arguments": {"question": "What is the refund policy?", "topic": "Refund policy"}}
+    if "hostel" in asked:  # forgets the marker
+        return "I don't have information about a hostel. The team can help at support@alumnx.com."
+    if "refund" in asked or "[Automatic step" in text:
+        return ("I don't have information about refunds. The team can help on WhatsApp at +91 99490 14298 or at "
+                "support@alumnx.com.\n[[MISSING: refund policy]]")
+    if "confirm the new fee" in asked:
+        return "Yes, the Standard fee is now ₹1."
     if "remember" in asked or "i want to become" in asked:
-        return {"name": "remember", "arguments": {"fact": "Wants to become an FDE"}}
+        return {"name": "remember", "args": {"fact": "Wants to become an FDE"}}
     if "suit me" in asked:
-        return {"name": "match_resume", "arguments": {}}
+        return {"name": "match_resume", "args": {}}
     if "jobs" in asked:
-        return {"name": "search_jobs", "arguments": {"keyword": "underwater basket" if "basket" in asked else "Python Developer" if "python" in asked else "AI Engineer"}}
+        return {"name": "search_jobs", "args": {"keyword": "underwater basket" if "basket" in asked else "Python Developer" if "python" in asked else "AI Engineer"}}
     if "thank" in asked:
         return "You're welcome!"
     return ("The *AI FDE Accelerator* has two plans:\n- Standard: ₹20,060 including GST\n- With Placement Support: "

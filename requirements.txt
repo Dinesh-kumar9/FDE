@@ -1,6 +1,7 @@
 fastapi==0.170.3
 google-genai==3.12.0
 mcp==2.4.1
+pgvector==0.5.1
 psycopg[binary]==3.3.11
 pydantic==2.14.4
 pypdf==7.4.2
