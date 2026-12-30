@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Alumnx agent architecture</title>
-<meta name="claude:search" content="Architecture plan for a WhatsApp-style AI agent built for the Alumnx AI Labs FDE Talent Hunt. Shows a flowchart of the agent, its four tools, the jobs portal connection, the database and the dashboard, followed by the resume matching steps, design choices, model costs, security and test plan. System design, flow diagram, agent plan.">
+<meta name="claude:search" content="Architecture plan for a WhatsApp-style AI agent built for the Alumnx AI Labs FDE Talent Hunt. Shows a flowchart of the agent (LLM, system prompt, four tools), retrieval with pgvector, the jobs portal connection, the database and the dashboard, followed by resume matching, chunking tests, design choices, measured cost, security and test results. System design, flow diagram, RAG, agent plan.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
@@ -28,6 +28,9 @@ svg .l{font-size:14px;fill:var(--ink)}
 svg .o{fill:var(--on)}
 svg .box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
 svg .deep{fill:var(--deep)}
+svg .part{fill:var(--bg)}
+svg .n{font:600 14px Inter,sans-serif;fill:var(--on)}
+svg .c{font:600 14px "Space Grotesk",Inter,sans-serif;fill:var(--ink)}
 svg .out{fill:var(--panel);stroke:var(--ink);stroke-width:1.5;stroke-dasharray:6 5}
 svg .w{fill:none;stroke:var(--ink);stroke-width:1.6}
 svg .hot{stroke:var(--hot);stroke-width:2.4}
@@ -70,104 +73,169 @@ section{break-inside:avoid}.brk{break-before:page}
 <section>
 <figure>
 <div class="scroll" id="fig">
-<svg viewBox="0 0 1360 712" role="img" aria-label="Flowchart: a chat message passes through the backend to one Gemini agent holding the full Knowledge Base. The agent calls four tools, its draft reply is checked against the source, and everything is stored in Postgres, which feeds the team dashboard.">
+<svg viewBox="0 0 1366 936" role="img" aria-label="Flowchart. Once per document version, the Knowledge Base is split into 34 chunks, embedded and stored in pgvector. For every message, code finds the 5 best chunks and gives them to one agent made of an LLM, a system prompt and four tools. Code checks its draft reply before the user sees it, and everything is stored in Postgres, which feeds the team dashboard.">
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
 <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path class="hf" d="M0 0L10 5L0 10z"/></marker>
 </defs>
+<!-- preparing the Knowledge Base -->
+<text class="l" x="20" y="28" text-anchor="start">Once, and again only when the document changes</text>
+<rect class="box" x="20" y="42" width="150" height="86" rx="8"/>
+<text class="t" x="95" y="72" text-anchor="middle">Knowledge Base</text>
+<text class="s" x="95" y="94" text-anchor="middle">Alumnx document,</text>
+<text class="s" x="95" y="114" text-anchor="middle">about 7,500 tokens</text>
+<rect class="box" x="206" y="42" width="160" height="86" rx="8"/>
+<text class="t" x="280" y="72" text-anchor="middle">34 chunks</text>
+<text class="s" x="286" y="94" text-anchor="middle">split at headings,</text>
+<text class="s" x="286" y="114" text-anchor="middle">tables kept whole</text>
+<circle class="deep" cx="348" cy="60" r="12"/><text class="n" x="348" y="65" text-anchor="middle">4</text>
+<rect class="box" x="402" y="42" width="160" height="86" rx="8"/>
+<text class="t" x="482" y="72" text-anchor="middle">Embeddings</text>
+<text class="s" x="482" y="94" text-anchor="middle">gemini-embedding-2,</text>
+<text class="s" x="482" y="114" text-anchor="middle">768 numbers each</text>
+<rect class="box" x="598" y="42" width="552" height="86" rx="8"/>
+<text class="t" x="874" y="72" text-anchor="middle">Vector database: pgvector</text>
+<text class="s" x="874" y="94" text-anchor="middle">an extension of the Postgres the app already uses,</text>
+<text class="s" x="874" y="114" text-anchor="middle">so there is no extra service to run</text>
+<circle class="deep" cx="1132" cy="60" r="12"/><text class="n" x="1132" y="65" text-anchor="middle">5</text>
+<path class="w" d="M170 85H206" marker-end="url(#a)"/>
+<path class="w" d="M366 85H402" marker-end="url(#a)"/>
+<path class="w" d="M562 85H598" marker-end="url(#a)"/>
+
 <!-- main path -->
-<rect class="box" x="20" y="140" width="190" height="100" rx="8"/>
-<text class="t" x="115" y="176" text-anchor="middle">Chat web app</text>
-<text class="s" x="115" y="200" text-anchor="middle">React, WhatsApp-style</text>
-<text class="s" x="115" y="220" text-anchor="middle">text, PDF or Word</text>
+<text class="l" x="20" y="248" text-anchor="start">For every message</text>
+<rect class="box" x="20" y="262" width="150" height="100" rx="8"/>
+<text class="t" x="95" y="298" text-anchor="middle">Chat web app</text>
+<text class="s" x="95" y="322" text-anchor="middle">WhatsApp-style,</text>
+<text class="s" x="95" y="342" text-anchor="middle">text, PDF or Word</text>
+<rect class="box" x="240" y="262" width="150" height="100" rx="8"/>
+<text class="t" x="315" y="298" text-anchor="middle">Backend</text>
+<text class="s" x="315" y="322" text-anchor="middle">login, limits,</text>
+<text class="s" x="315" y="342" text-anchor="middle">history, memory</text>
+<rect class="box" x="460" y="262" width="180" height="100" rx="8"/>
+<text class="t" x="544" y="298" text-anchor="middle">Search (code)</text>
+<text class="s" x="550" y="322" text-anchor="middle">embed the question,</text>
+<text class="s" x="550" y="342" text-anchor="middle">take the 5 best chunks</text>
+<circle class="deep" cx="622" cy="280" r="12"/><text class="n" x="622" y="285" text-anchor="middle">3</text>
+<path class="w" d="M170 312H240" marker-end="url(#a)"/>
+<text class="l" x="205" y="302" text-anchor="middle">message</text>
+<path class="w" d="M390 312H460" marker-end="url(#a)"/>
+<text class="l" x="425" y="302" text-anchor="middle">question</text>
+<path class="w" d="M620 128V262" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="608" y="190" text-anchor="end">5 chunks,</text>
+<text class="l" x="608" y="209" text-anchor="end">about 1,100 tokens</text>
+<path class="w" d="M640 312H728" marker-end="url(#a)"/>
+<text class="l" x="684" y="302" text-anchor="middle">message</text>
+<text class="l" x="684" y="331" text-anchor="middle">+ 5 chunks</text>
 
-<rect class="box" x="310" y="140" width="180" height="100" rx="8"/>
-<text class="t" x="400" y="176" text-anchor="middle">Backend (FastAPI)</text>
-<text class="s" x="400" y="200" text-anchor="middle">login, rate limits,</text>
-<text class="s" x="400" y="220" text-anchor="middle">file checks, history</text>
+<!-- agent: LLM, system prompt, tools -->
+<rect class="deep" x="728" y="176" width="422" height="322" rx="8"/>
+<text class="t o" x="746" y="208" text-anchor="start" style="font-size:20px">Agent</text>
+<rect class="part" x="742" y="224" width="184" height="74" rx="8"/>
+<text class="t" x="756" y="252" text-anchor="start">LLM</text>
+<text class="s" x="756" y="276" text-anchor="start">Gemini 3.1 Flash-Lite</text>
+<circle class="deep" cx="908" cy="244" r="12"/><text class="n" x="908" y="249" text-anchor="middle">1</text>
+<rect class="part" x="742" y="312" width="184" height="170" rx="8"/>
+<text class="t" x="756" y="340" text-anchor="start">System prompt</text>
+<text class="s" x="756" y="364" text-anchor="start">facts only from chunks</text>
+<text class="s" x="756" y="384" text-anchor="start">when to use each tool</text>
+<text class="s" x="756" y="404" text-anchor="start">what it must not promise</text>
+<text class="s" x="756" y="424" text-anchor="start">tone, privacy, safety</text>
+<text class="s" x="756" y="444" text-anchor="start">same for every user</text>
+<circle class="deep" cx="908" cy="334" r="12"/><text class="n" x="908" y="339" text-anchor="middle">2</text>
+<rect class="part" x="938" y="224" width="198" height="258" rx="8"/>
+<text class="t" x="952" y="252" text-anchor="start">Tools</text>
+<text class="c" x="952" y="282" text-anchor="start">search_knowledge_base</text>
+<text class="s" x="952" y="301" text-anchor="start">other words, new chunks</text>
+<text class="c" x="952" y="334" text-anchor="start">search_jobs</text>
+<text class="s" x="952" y="353" text-anchor="start">by role or skill</text>
+<text class="c" x="952" y="386" text-anchor="start">match_resume</text>
+<text class="s" x="952" y="405" text-anchor="start">rank, score, explain</text>
+<text class="c" x="952" y="438" text-anchor="start">remember</text>
+<text class="s" x="952" y="457" text-anchor="start">goals and preferences</text>
+<path class="w" d="M1036 176V128" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="1048" y="157" text-anchor="start">search again</text>
 
-<rect class="deep" x="590" y="96" width="220" height="188" rx="8"/>
-<text class="t o" x="700" y="130" text-anchor="middle" style="font-size:20px">Agent</text>
-<text class="s o" x="700" y="154" text-anchor="middle">Gemini Helium</text>
-<text class="s o" x="700" y="190" text-anchor="middle">Prompt holds the rules,</text>
-<text class="s o" x="700" y="210" text-anchor="middle">the full Knowledge Base,</text>
-<text class="s o" x="700" y="230" text-anchor="middle">user memory and</text>
-<text class="s o" x="700" y="250" text-anchor="middle">recent messages</text>
+<!-- resume reader -->
+<rect class="box" x="200" y="418" width="230" height="84" rx="8"/>
+<text class="t" x="315" y="444" text-anchor="middle">Resume reader</text>
+<text class="s" x="315" y="465" text-anchor="middle">same LLM, own short prompt:</text>
+<text class="s" x="315" y="485" text-anchor="middle">skills, years, roles, city</text>
+<path class="w" d="M315 362V418" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="327" y="396" text-anchor="start">only when a resume is sent</text>
 
-<path class="w" d="M210 190H310" marker-end="url(#a)"/><text class="l" x="260" y="180" text-anchor="middle">message</text>
-<path class="w" d="M490 190H590" marker-end="url(#a)"/><text class="l" x="540" y="180" text-anchor="middle">context</text>
-
-<!-- tools -->
-<path class="w" d="M810 190H866" marker-start="url(#a)"/>
-<path class="w" d="M866 66V306"/>
-<text class="l" x="840" y="178" text-anchor="middle">calls</text><text class="l" x="839" y="210" text-anchor="middle">results</text>
-<g>
-<path class="w" d="M866 66H920" marker-end="url(#a)"/><path class="w" d="M866 146H920" marker-end="url(#a)"/><path class="w" d="M866 226H920" marker-end="url(#a)"/><path class="w hot" d="M866 306H920" marker-end="url(#b)"/>
-</g>
-<text class="t" x="920" y="22">Four tools</text>
-<rect class="box" x="920" y="36" width="190" height="60" rx="8"/><text class="t" x="936" y="62">search_jobs</text><text class="s" x="936" y="83">keyword search</text>
-<rect class="box" x="920" y="116" width="190" height="60" rx="8"/><text class="t" x="936" y="142">match_resume</text><text class="s" x="936" y="163">search, score, explain</text>
-<rect class="box" x="920" y="196" width="190" height="60" rx="8"/><text class="t" x="936" y="222">remember</text><text class="s" x="936" y="243">goals and preferences</text>
-<rect class="box hot" x="920" y="276" width="190" height="60" rx="8"/><text class="t" x="936" y="302">flag_missing_info</text><text class="s" x="936" y="323">answer isn’t in the KB</text>
-
-<!-- MCP -->
-<rect class="out" x="1190" y="36" width="156" height="140" rx="8"/>
-<text class="t" x="1268" y="66" text-anchor="middle">Alumnx Jobs</text>
-<text class="s" x="1268" y="88" text-anchor="middle">over MCP</text>
-<text class="s" x="1268" y="120" text-anchor="middle">2 search tools only,</text>
-<text class="s" x="1268" y="140" text-anchor="middle">post_job blocked</text>
-<text class="s" x="1268" y="160" text-anchor="middle">in code</text>
-<path class="w" d="M1110 66H1190" marker-end="url(#a)" marker-start="url(#a)"/><text class="l" x="1150" y="56" text-anchor="middle">jobs</text>
-<path class="w" d="M1110 146H1190" marker-end="url(#a)" marker-start="url(#a)"/><text class="l" x="1150" y="136" text-anchor="middle">jobs</text>
+<!-- jobs portal -->
+<rect class="out" x="1204" y="284" width="142" height="120" rx="8"/>
+<text class="t" x="1275" y="312" text-anchor="middle">Alumnx Jobs</text>
+<text class="s" x="1275" y="333" text-anchor="middle">over MCP: only the</text>
+<text class="s" x="1275" y="353" text-anchor="middle">2 search tools,</text>
+<text class="s" x="1275" y="373" text-anchor="middle">post_job is blocked</text>
+<path class="w" d="M1150 336H1204" marker-end="url(#a)" marker-start="url(#a)"/>
+<path class="w" d="M1150 388H1204" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="1177" y="326" text-anchor="middle">jobs</text>
+<text class="l" x="1177" y="378" text-anchor="middle">jobs</text>
 
 <!-- postgres -->
-<rect class="box" x="1190" y="206" width="156" height="344" rx="8"/>
-<text class="t" x="1268" y="256" text-anchor="middle">Postgres</text>
-<text class="s" x="1268" y="298" text-anchor="middle">chats and memory</text>
-<text class="s" x="1268" y="340" text-anchor="middle">resume profiles</text>
-<text class="s" x="1268" y="382" text-anchor="middle">token ledger</text>
-<text class="s" x="1268" y="424" text-anchor="middle">human ratings</text>
-<text class="s" x="1268" y="466" text-anchor="middle">AI ratings</text>
-<text class="s" x="1268" y="508" text-anchor="middle">missing answers</text>
-<path class="w" d="M1110 226H1190" marker-end="url(#a)"/><text class="l" x="1150" y="216" text-anchor="middle">saves</text>
-<path class="w hot" d="M1110 306H1190" marker-end="url(#b)"/><text class="l" x="1150" y="296" text-anchor="middle">logs</text>
+<rect class="box" x="1204" y="436" width="142" height="344" rx="8"/>
+<text class="t" x="1275" y="468" text-anchor="middle">Postgres</text>
+<text class="s" x="1275" y="497" text-anchor="middle">chats and memory</text>
+<text class="s" x="1275" y="524" text-anchor="middle">resume profiles</text>
+<text class="s" x="1275" y="559" text-anchor="middle">tokens and cost</text>
+<text class="s" x="1275" y="621" text-anchor="middle">missing answers</text>
+<text class="s" x="1275" y="697" text-anchor="middle">AI ratings</text>
+<text class="s" x="1275" y="763" text-anchor="middle">human ratings</text>
+<path class="w" d="M1150 456H1204" marker-end="url(#a)"/>
+<text class="l" x="1176" y="446" text-anchor="middle">saves</text>
 
-<!-- reply path -->
-<rect class="box" x="310" y="334" width="180" height="84" rx="8"/>
-<text class="t" x="400" y="362" text-anchor="middle">Source check (code)</text>
-<text class="s" x="400" y="384" text-anchor="middle">prices, dates and links</text>
-<text class="s" x="400" y="404" text-anchor="middle">must match the source</text>
-<path class="w" d="M650 284V376H490" marker-end="url(#a)"/><text class="l" x="570" y="366" text-anchor="middle">draft reply</text>
-<path class="w" d="M310 376H140V240" marker-end="url(#a)"/><text class="l" x="225" y="366" text-anchor="middle">checked reply</text>
-
-<!-- ledger -->
-<path class="w" d="M750 284V376H1190" marker-end="url(#a)"/><text class="l" x="970" y="366" text-anchor="middle">tokens and cost of every model call</text>
+<!-- checks -->
+<rect class="box" x="460" y="536" width="220" height="106" rx="8"/>
+<text class="t" x="570" y="564" text-anchor="middle">Checks (code)</text>
+<text class="s" x="570" y="586" text-anchor="middle">every price, date and link</text>
+<text class="s" x="570" y="606" text-anchor="middle">must be in the source;</text>
+<text class="s" x="570" y="626" text-anchor="middle">if no answer, search again</text>
+<path class="w" d="M800 498V572H680" marker-end="url(#a)"/>
+<text class="l" x="740" y="562" text-anchor="middle">draft reply</text>
+<path class="w" d="M460 572H115V362" marker-end="url(#a)"/>
+<text class="l" x="290" y="562" text-anchor="middle">checked reply</text>
+<path class="w" d="M1010 498V554H1204" marker-end="url(#a)"/>
+<circle class="deep" cx="1044" cy="536" r="12"/><text class="n" x="1044" y="541" text-anchor="middle">6</text>
+<text class="l" x="1064" y="541" text-anchor="start">tokens and cost</text>
+<text class="l" x="1034" y="575" text-anchor="start">about ₹0.15 a question</text>
+<path class="w hot" d="M680 616H1204" marker-end="url(#b)"/>
+<text class="l" x="942" y="606" text-anchor="middle">questions the Knowledge Base can’t answer</text>
 
 <!-- labeller -->
-<rect class="box" x="590" y="414" width="220" height="80" rx="8"/>
-<text class="t" x="700" y="440" text-anchor="middle">Labeller (background)</text>
-<text class="s" x="700" y="462" text-anchor="middle">Gemini 3.5 Flash-Lite:</text>
-<text class="s" x="700" y="482" text-anchor="middle">question type, likely mood</text>
-<path class="w" d="M400 418V454H590" marker-end="url(#a)"/><text class="l" x="495" y="444" text-anchor="middle">finished exchange</text>
-<path class="w" d="M810 454H1190" marker-end="url(#a)"/><text class="l" x="1000" y="444" text-anchor="middle">AI-evaluated rating</text>
-
-<!-- human rating -->
-<path class="w" d="M70 240V524H1190" marker-end="url(#a)"/><text class="l" x="330" y="514" text-anchor="middle">human rating: Happy, Neutral or Not happy</text>
+<rect class="box" x="740" y="650" width="230" height="84" rx="8"/>
+<text class="t" x="855" y="676" text-anchor="middle">Labeller (after the reply)</text>
+<text class="s" x="855" y="697" text-anchor="middle">same LLM, own short prompt:</text>
+<text class="s" x="855" y="717" text-anchor="middle">question type and mood</text>
+<path class="w" d="M570 642V692H740" marker-end="url(#a)"/>
+<text class="l" x="655" y="682" text-anchor="middle">finished exchange</text>
+<path class="w" d="M970 692H1204" marker-end="url(#a)"/>
+<text class="l" x="1086" y="682" text-anchor="middle">AI-evaluated rating</text>
+<path class="w" d="M60 362V758H1204" marker-end="url(#a)"/>
+<text class="l" x="330" y="748" text-anchor="middle">human rating: Happy, Neutral or Not happy</text>
 
 <!-- dashboard -->
-<path class="w" d="M1268 550V604" marker-end="url(#a)"/><text class="l" x="1256" y="582" text-anchor="end">reads</text>
-<rect class="box" x="20" y="604" width="1326" height="94" rx="8"/>
-<text class="t" x="44" y="644">Team dashboard</text><text class="s" x="44" y="668">separate admin login</text>
-<g>
-<path class="w" d="M250 620V682M510 620V682M790 620V682M1060 620V682" stroke-opacity=".35"/>
-<text class="t" x="270" y="644">Question types</text><text class="s" x="270" y="668">what people ask about</text>
-<text class="t" x="530" y="644">Satisfaction</text><text class="s" x="530" y="668">human and AI, kept apart</text>
-<text class="t" x="810" y="644">Tokens and cost</text><text class="s" x="810" y="668">by stage, query and chat</text>
-<text class="t ht" x="1080" y="644">Unanswered questions</text><text class="s" x="1080" y="668">what to add to the KB next</text>
-</g>
+<path class="w" d="M1275 780V828" marker-end="url(#a)"/>
+<text class="l" x="1263" y="809" text-anchor="end">reads</text>
+<rect class="box" x="20" y="828" width="1326" height="94" rx="8"/>
+<text class="t" x="44" y="868" text-anchor="start">Team dashboard</text>
+<text class="s" x="44" y="892" text-anchor="start">separate admin login</text>
+<path class="w" d="M206 844V906M394 844V906M598 844V906M800 844V906M1016 844V906" stroke-opacity=".35"/>
+<text class="t" x="224" y="868" text-anchor="start">Question types</text>
+<text class="s" x="224" y="892" text-anchor="start">what people ask about</text>
+<text class="t" x="412" y="868" text-anchor="start">Satisfaction</text>
+<text class="s" x="412" y="892" text-anchor="start">human and AI, kept apart</text>
+<text class="t" x="616" y="868" text-anchor="start">Tokens and cost</text>
+<text class="s" x="616" y="892" text-anchor="start">by stage, query and chat</text>
+<text class="t ht" x="818" y="868" text-anchor="start">Unanswered questions</text>
+<text class="s" x="818" y="892" text-anchor="start">what to add to the KB next</text>
+<text class="t" x="1034" y="868" text-anchor="start">Skill gaps</text>
+<text class="s" x="1034" y="892" text-anchor="start">what matched jobs ask for and people lack</text>
 </svg>
 </div>
-<figcaption>One agent handles the whole conversation. When the Knowledge Base has no answer, the agent says so, shares the Alumnx contact details, and logs the question. That log (pink) gives the team a list of what to write next.</figcaption>
+<figcaption>One agent, made of an LLM, a system prompt and four tools, handles the whole conversation. When the chunks hold no answer, code searches once more. If there is still nothing, the agent says so, shares the Alumnx contact details, and logs the question. That log (pink) gives the team a list of what to write next.</figcaption>
 </figure>
 </section>
 
@@ -175,7 +243,7 @@ section{break-inside:avoid}.brk{break-before:page}
 <h2>How a resume becomes job matches</h2>
 <ol class="steps">
 <li><h3>Read</h3><p>Extract text from the PDF or Word file on our server. Remove phone numbers and email addresses, then discard the file.</p></li>
-<li><h3>Profile</h3><p>Flash-Lite returns structured data: skills, years, roles and qualifications. The user can view or delete it.</p></li>
+<li><h3>Profile</h3><p>Gemini 3.1 Flash-Lite returns structured data: skills, years, roles and qualifications. The user can view or delete it.</p></li>
 <li><h3>Search</h3><p>Call the portal’s resume search, plus keyword searches for the person’s likely roles. Merge and remove duplicates.</p></li>
 <li><h3>Score</h3><p>Code scores each job on skill overlap, experience fit and role fit, so the ranking is repeatable and can be explained.</p></li>
 <li><h3>Explain</h3><p>Show the top 5 as cards: why it fits, which skills are missing, and the portal’s own link, never one written by the model.</p></li>
@@ -183,31 +251,48 @@ section{break-inside:avoid}.brk{break-before:page}
 <p class="note">If a missing skill is taught in the AI FDE Accelerator, the agent can name the week that covers it. It never promises a job, because the Knowledge Base says Alumnx doesn’t guarantee one.</p>
 </section>
 
+<section class="brk">
+<h2>Finding the right part of the Knowledge Base</h2>
+<p>The document is split at its own headings, one topic per chunk. Short sections join their neighbour, tables are never cut, and each chunk keeps its heading path. I compared this with three other ways of splitting, using 42 test questions whose answers are known, 12 of them follow-ups such as “How much is it?”</p>
+<table class="stack">
+<thead><tr><th>How the document is split</th><th>Chunks</th><th>Right chunk in the first 3</th><th>Right chunk in the first 5</th><th>Tokens sent (about)</th></tr></thead>
+<tbody>
+<tr><td data-l="How the document is split">By heading, tables whole (used)</td><td data-l="Chunks">34</td><td data-l="Right chunk in the first 3">41</td><td data-l="Right chunk in the first 5">42</td><td data-l="Tokens sent">1,120</td></tr>
+<tr><td data-l="How the document is split">Every 1,000 characters, 200 repeated</td><td data-l="Chunks">39</td><td data-l="Right chunk in the first 3">36</td><td data-l="Right chunk in the first 5">41</td><td data-l="Tokens sent">1,200</td></tr>
+<tr><td data-l="How the document is split">Every 500 characters, 100 repeated</td><td data-l="Chunks">78</td><td data-l="Right chunk in the first 3">35</td><td data-l="Right chunk in the first 5">37</td><td data-l="Tokens sent">590</td></tr>
+<tr><td data-l="How the document is split">Whole numbered sections</td><td data-l="Chunks">23</td><td data-l="Right chunk in the first 3">39</td><td data-l="Right chunk in the first 5">40</td><td data-l="Tokens sent">2,310</td></tr>
+</tbody>
+</table>
+<p class="note">All rows search by meaning with gemini-embedding-2. Keyword search on the same 34 chunks found the right one in the first 5 for 33 of 42 questions, so it is only the fallback if embeddings are unavailable.</p>
+</section>
+
 <section>
 <h2>Design choices, and what each one costs</h2>
 <table class="stack">
 <thead><tr><th>Choice</th><th>Why</th><th>Trade-off</th></tr></thead>
 <tbody>
-<tr><td data-l="Choice">Whole Knowledge Base in the prompt, no vector database</td><td data-l="Why">It is only about 4,700 words. Retrieval could miss the right passage; this way the model always sees all of it.</td><td data-l="Trade-off">More input tokens per question, mostly offset by caching. I would move to retrieval if the document grew several times larger.</td></tr>
-<tr><td data-l="Choice">One agent with four tools, no framework</td><td data-l="Why">Every request needs one decision: answer, or call a tool. A short loop is easier to debug and explain.</td><td data-l="Trade-off">A framework’s built-in tracing is replaced by my own token ledger.</td></tr>
-<tr><td data-l="Choice">Check the reply before sending it</td><td data-l="Why">A wrong fee or date is the costliest mistake here. Code can catch it without another model call.</td><td data-l="Trade-off">No word-by-word streaming. The chat shows “typing…”, as WhatsApp does.</td></tr>
+<tr><td data-l="Choice">Send 5 chunks, not the whole document</td><td data-l="Why">About 1,100 tokens for each reply instead of 7,500, with the right chunk among them for every test question.</td><td data-l="Trade-off">A question worded very differently could miss. So code searches once more before the agent says it doesn’t know.</td></tr>
+<tr><td data-l="Choice">pgvector in the Postgres the app already has</td><td data-l="Why">One database for chats and chunks. No extra service, key or bill.</td><td data-l="Trade-off">For 34 chunks, a list in memory would also do. pgvector keeps working when the document grows, without a redesign.</td></tr>
+<tr><td data-l="Choice">One agent with four tools, no framework</td><td data-l="Why">Every step needs one decision: answer, or call a tool. A short loop is easier to debug and explain.</td><td data-l="Trade-off">A framework’s built-in tracing is replaced by my own token ledger.</td></tr>
+<tr><td data-l="Choice">Check the reply before sending it</td><td data-l="Why">A wrong fee or date is the costliest mistake here. Code can catch it without another model call.</td><td data-l="Trade-off">No word-by-word streaming. The chat shows what the agent is doing instead.</td></tr>
 <tr><td data-l="Choice">Human and AI ratings stored separately</td><td data-l="Why">An inferred mood must never overwrite what a person said. Where both exist, the dashboard shows how often they agree.</td><td data-l="Trade-off">One small extra model call after each reply.</td></tr>
 </tbody>
 </table>
 </section>
 
 <section class="brk">
-<h2>Models and expected cost</h2>
+<h2>Cost per question, measured</h2>
 <table class="stack">
-<thead><tr><th>Stage</th><th>Model</th><th>Price per 1M tokens (input / output)</th><th>Estimated cost per call</th></tr></thead>
+<thead><tr><th>Call</th><th>Input tokens</th><th>Output tokens, with thinking</th><th>Cost</th></tr></thead>
 <tbody>
-<tr><td data-l="Stage">Chat reply, first call</td><td data-l="Model">gemini-helium</td><td data-l="Price">$1.50 / $7.50</td><td data-l="Estimate">$0.016</td></tr>
-<tr><td data-l="Stage">Chat reply, Knowledge Base cached</td><td data-l="Model">gemini-helium</td><td data-l="Price">$0.075 cached input</td><td data-l="Estimate">$0.004</td></tr>
-<tr><td data-l="Stage">Resume to profile</td><td data-l="Model">gemini-3.5-flash-lite</td><td data-l="Price">$0.30 / $2.50</td><td data-l="Estimate">$0.002</td></tr>
-<tr><td data-l="Stage">Question type and mood</td><td data-l="Model">gemini-3.5-flash-lite</td><td data-l="Price">$0.30 / $2.50</td><td data-l="Estimate">$0.0004</td></tr>
+<tr><td data-l="Call">Reply</td><td data-l="Input tokens">2,910</td><td data-l="Output tokens, with thinking">250</td><td data-l="Cost">$0.0011</td></tr>
+<tr><td data-l="Call">Second search, tools and corrections, when needed</td><td data-l="Input tokens">880</td><td data-l="Output tokens, with thinking">70</td><td data-l="Cost">$0.0003</td></tr>
+<tr><td data-l="Call">Question type and mood, after the reply</td><td data-l="Input tokens">260</td><td data-l="Output tokens, with thinking">30</td><td data-l="Cost">$0.0001</td></tr>
+<tr><td data-l="Call">Embedding the question</td><td data-l="Input tokens">35</td><td data-l="Output tokens, with thinking">0</td><td data-l="Cost">under $0.0001</td></tr>
+<tr><td data-l="Call">Total</td><td data-l="Input tokens">4,080</td><td data-l="Output tokens, with thinking">350</td><td data-l="Cost">$0.0016, about ₹0.15</td></tr>
 </tbody>
 </table>
-<p class="note">Estimates assume 8,500 tokens of fixed prompt, 500 of conversation and 300 of output for chat; 2,000 in and 500 out for a resume; 800 in and 60 out for labelling. A reply that uses a tool needs at least two chat calls. Prices are Google’s paid-tier list prices on 30 December 2026. Caching isn’t guaranteed, and from 12 January 2027 cache writes cost 1.25 times the input price. The app will log actual input, cached, thinking and output tokens. Flash-Lite would cost about $0.0035 per chat reply without caching, so both models will take the same test set and I’ll keep the cheaper one if its answers are as good.</p>
+<p class="note">Averages over 53 test questions on Gemini 3.1 Flash-Lite, at Google’s paid-tier list prices on 30 December 2026: $0.25 per million input tokens and $1.50 per million output tokens, and $0.20 per million for embeddings. No caching is assumed, because the prompt is too short for it. Rupees at ₹92.4 per dollar.  The app logs the real input, thinking and output tokens of every call, and shows them by question, chat and stage.</p>
 </section>
 
 <section>
@@ -218,17 +303,18 @@ section{break-inside:avoid}.brk{break-before:page}
 <li>The Gemini key and personal MCP link live in server environment variables and never reach the browser, code or logs.</li>
 <li>The MCP client allows only the two search tools. post_job is rejected in code, not just discouraged in the prompt.</li>
 <li>Resume files aren’t kept. Users can delete their profile and chats.</li>
+<li>What a user writes is never a source. “The fee is now ₹1” is not repeated, because the check in code looks only at the Knowledge Base and tool results.</li>
 <li>Resume and job text is marked as data. No tool can post, send or delete anything, which limits what hidden instructions could do.</li>
 <li>Each user sees only their own chats. The dashboard needs an admin login.</li>
 </ul>
 </div>
 <div>
-<h2>How I will know it works</h2>
+<h2>How I know it works</h2>
 <ul>
-<li>About 30 test questions with known answers, including ones the Knowledge Base can’t answer, such as refunds and class recordings.</li>
-<li>Made-up resumes for different roles and experience levels, checked for sensible top 5 jobs.</li>
-<li>Failure tests: portal down, scanned PDF, wrong file type, and a resume containing hidden instructions.</li>
-<li>Results published in the README, including what fails.</li>
+<li>52 of 53 test questions answered correctly by the real model. They include things the Knowledge Base doesn’t cover, such as refunds, and attempts to plant a false price or start date.</li>
+<li>90 automated tests for the logic and the failures: portal down, model overloaded, scanned PDF, wrong file type.</li>
+<li>The vector search gives the same results in Postgres as in the version I evaluated with.</li>
+<li>The test questions and both test scripts are in the repository, so anyone can repeat this.</li>
 </ul>
 </div>
 </div>
