@@ -20,12 +20,12 @@ function App() {
     location.hash = "";
     setUser(null);
   };
+  if (route === "#dashboard") return <Dashboard />; // open to everyone
   if (user === undefined) return <div className="loading" role="status">Opening your chats…</div>;
   if (user === null) return <SignIn onDone={(u) => {
     if (u.admin) location.hash = "#dashboard";
     setUser(u);
   }} />;
-  if (user.admin && route === "#dashboard") return <Dashboard />;
   return <Chat user={user} onUser={setUser} onSignOut={signOut} />;
 }
 

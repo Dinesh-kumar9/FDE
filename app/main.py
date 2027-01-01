@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from . import analytics, chat, kb, resume
+from . import analytics, chat, kb, public, resume
 from .auth import (COOKIE, admin_user, check_password, current_user, end_session, ensure_admin, get_db, hash_password,
                    optional_user, start_session)
 from .config import ROOT, settings
@@ -91,7 +91,7 @@ def register(body: Credentials, response: Response, db: Session = Depends(get_db
     name = body.username.strip().lower()
     if not re.fullmatch(r"[a-z0-9._@+-]{3,60}", name):
         raise HTTPException(422, "Use letters, numbers and . _ - @ + in the username, without spaces.")
-    if name == settings.admin_username or db.scalar(select(User).where(User.username == name)):
+    if name == settings.admin_username or name.startswith(public.DEMO) or db.scalar(select(User).where(User.username == name)):
         raise HTTPException(409, "That username is taken. Please choose another.")
     if user and user.password_hash is None:  # a guest who signs up keeps their chats
         user.username, user.password_hash = name, hash_password(body.password)
@@ -320,22 +320,30 @@ def read_source(number: str):
     return {"title": kb.sections()[number], "text": kb.passage(number)}
 
 
-# ---- Dashboard (Alumnx team only) ----
+# ---- Dashboard. Open to everyone at Alumnx's request; public.py decides what visitors see. ----
 
-@app.get("/api/admin/analytics", dependencies=[Depends(admin_user)])
-def read_analytics(days: Literal["1", "7", "30", "all"] = "7", db: Session = Depends(get_db)):
-    return analytics.dashboard(db, None if days == "all" else int(days))
+def is_admin(user: User | None = Depends(optional_user)) -> bool:
+    return user is not None and user.role == "admin"
 
 
-@app.get("/api/admin/conversations/{conversation_id}", dependencies=[Depends(admin_user)])
-def read_any_conversation(conversation_id: str, db: Session = Depends(get_db)):
+@app.get("/api/admin/analytics")
+def read_analytics(days: Literal["1", "7", "30", "all"] = "7", admin: bool = Depends(is_admin), db: Session = Depends(get_db)):
+    data = analytics.dashboard(db, None if days == "all" else int(days))
+    return {"admin": admin, **(data if admin else public.dashboard(db, data))}
+
+
+@app.get("/api/admin/conversations/{conversation_id}")
+def read_any_conversation(conversation_id: str, admin: bool = Depends(is_admin), db: Session = Depends(get_db)):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(404, "That chat doesn't exist.")
+    if not admin and not public.is_open(conversation, db.get(User, conversation.user_id).username):
+        raise HTTPException(403, "This chat is private. It began before chats were shown on the dashboard.")
     labels = {e.message_id: {"category": e.category, "sentiment": e.sentiment, "reason": e.reason} for e in db.scalars(
         select(AiEvaluation).where(AiEvaluation.conversation_id == conversation_id))}
-    return {"title": conversation.title, "usage": analytics.conversation_usage(db, conversation_id),
+    data = {"title": conversation.title, "usage": analytics.conversation_usage(db, conversation_id),
             "messages": [{**m, "ai": labels.get(m["id"])} for m in _messages(db, conversation_id)]}
+    return data if admin else public.transcript(conversation, data)
 
 
 class MissingUpdate(BaseModel):

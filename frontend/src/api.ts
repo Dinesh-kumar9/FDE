@@ -28,6 +28,7 @@ export type MyData = {
 export type Counts = Record<Rating, number>;
 export type Satisfaction = { rating: Rating; source: "human" | "ai" };
 export type Analytics = {
+  admin: boolean; // visitors see no names or contact details, and can't change anything
   totals: Totals & {
     questions: number; deleted_questions: number; conversations: number; cost_per_question: number; tokens_per_question: number;
     median_wait_ms: number; not_answered: number; corrected: number;
@@ -39,7 +40,7 @@ export type Analytics = {
   missing: { ids: number[]; count: number; question: string; topic: string; resolved: boolean; created_at: string }[];
   skill_gaps: { people: number; skills: { skill: string; people: number; jobs: number; week: number | null }[] };
   conversations: {
-    id: string; title: string; user: string; updated_at: string; messages: number; topic: string | null;
+    id: string; title: string; user: string; open?: boolean; updated_at: string; messages: number; topic: string | null;
     satisfaction: Satisfaction | null; tokens: number; cost_usd: number;
   }[];
 };

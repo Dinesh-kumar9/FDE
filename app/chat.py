@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 portal = JobsPortal()
 
 HISTORY_MESSAGES = 20
+RESUME_TITLE = "Jobs for my resume"
 UNAVAILABLE = "The assistant can't answer right now. Please try again in a minute."
 
 
@@ -81,7 +82,7 @@ def answer(db: Session, user: User, conversation: Conversation, text: str,
                        extras={"file": resume_file[0]} if resume_file else {})
     db.add(question)
     if not past:
-        conversation.title = "Jobs for my resume" if resume_file else _title(text)
+        conversation.title = RESUME_TITLE if resume_file else make_title(text)
     db.commit()  # also frees the connection while the model is working
 
     try:
@@ -130,7 +131,7 @@ def answer(db: Session, user: User, conversation: Conversation, text: str,
     return question, message
 
 
-def _title(text: str) -> str:
+def make_title(text: str) -> str:
     line = " ".join(text.split())
     return line if len(line) <= 48 else line[:47].rsplit(" ", 1)[0] + "…"
 

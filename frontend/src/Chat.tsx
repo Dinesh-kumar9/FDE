@@ -137,7 +137,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
       <aside aria-label="Your chats">
         <header className="bar">
           <h1>Chats</h1>
-          {user.admin && <a className="icon" href="#dashboard" aria-label="Dashboard" title="Dashboard"><Icon name="chart" /></a>}
+          <a className="icon" href="#dashboard" aria-label="Dashboard" title="Dashboard"><Icon name="chart" /></a>
           <button className="icon" onClick={() => setPanel("me")} aria-label="Your data and account" title="Your data and account"><Icon name="person" /></button>
           <button className="icon" onClick={startNew} aria-label="New chat" title="New chat"><Icon name="plus" /></button>
         </header>
@@ -166,7 +166,7 @@ export function Chat({ user, onUser, onSignOut }: Props) {
 
         <div className="wall" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}>
           <div className="thread" role="log" aria-label="Messages">
-            <p className="system">This is an AI assistant and it can make mistakes. The Alumnx team may read chats to improve it.</p>
+            <p className="system">This is an AI assistant and it can make mistakes. Chats can be read on a public dashboard, so don't share private details.</p>
             {!messages.length && !pending && !open && (
               <div className="welcome">
                 <h2>Hi! What would you like to know?</h2>

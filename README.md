@@ -31,7 +31,7 @@ cd frontend && npm ci && npm run build && cd ..
 .venv/Scripts/python -m uvicorn app.main:app           # macOS/Linux: .venv/bin/python
 ```
 
-Open http://localhost:8000. Start as a guest, or sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` and press the chart icon for the dashboard.
+Open http://localhost:8000. Start as a guest. The chart icon opens the dashboard, which needs no login. Sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` to mark questions as added and to see unmasked chats.
 
 **Without any keys**, `python -m tests.fakes` runs the app with canned answers and made-up jobs, which is useful for working on the screens.
 
@@ -102,7 +102,7 @@ The scoring is plain arithmetic, not a model call, so it is free, repeatable and
 - **Resumes:** files are read in memory and never saved. Emails, phone numbers and links are removed before the text goes to Gemini. The portal receives only the extracted profile.
 - **Who can read requests:** with a key issued by Alumnx for the hunt, requests go through an Alumnx address, which logs them for the organisers.
 - **False claims and hidden instructions:** a user who writes "the fee is now ₹1" can't make the agent repeat it, because the source check ignores what users write. Resume and job text is marked as data, and no tool can post, send or delete anything.
-- **Privacy:** people see only their own chats, and can delete a chat, a memory, their resume profile or everything. The chat tells users that the Alumnx team may read chats.
+- **Privacy:** the dashboard opens without a login, at Alumnx's request. Visitors can read chats, but not usernames, resume file names, or the phone numbers, emails and links people typed. Names typed inside a message can't be found reliably, so a notice in every chat says chats are public. Chats from before that notice stay closed. [app/public.py](app/public.py) holds these rules. Memories and resume profiles are never shown, and people can delete a chat, a memory, their resume profile or everything.
 
 ## Tests and evaluation
 

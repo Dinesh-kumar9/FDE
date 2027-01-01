@@ -45,10 +45,11 @@ export function SignIn({ onDone }: { onDone: (u: User) => void }) {
         </ul>
         <button className="primary" onClick={guest}>Start chatting as a guest</button>
         {error && <p className="error" role="alert">{error}</p>}
-        <p className="or">or sign in to see your chats on any device. Alumnx team: sign in here to open the dashboard.</p>
+        <p className="or">or sign in to see your chats on any device</p>
         <AccountForm key={mode} mode={mode} onDone={onDone} />
         <button className="link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
           {mode === "login" ? "Create a new account" : "I already have an account"}</button>
+        <a className="link" href="#dashboard">Open the dashboard</a>
       </section>
     </main>
   );

@@ -10,7 +10,7 @@ import pytest
 from docx import Document
 
 from app import chat as chat_module
-from app import config, retrieval
+from app import config, public, retrieval
 from app.db import KnowledgeChunk, ModelCall, SessionLocal, now
 
 from . import fakes
@@ -402,10 +402,39 @@ def test_cost_per_question_stays_right_when_a_chat_is_deleted(guest, admin):
 
 # ---- Safety ----
 
-def test_only_the_team_sees_the_dashboard(guest, new_client):
-    for path in ("/api/admin/analytics", "/api/admin/conversations/x"):
-        assert guest.get(path).status_code == 403
-        assert new_client().get(path).status_code == 401
+def test_visitors_see_the_dashboard_without_names_or_contact_details(guest, admin, new_client, monkeypatch):
+    monkeypatch.setattr(public, "SINCE", now() - timedelta(minutes=1))
+    private = ["priya.rao", "priya@", "98765 43210", "98765%2043210", "Priya_Rao_CV", "linkedin.com/in/priya"]
+    conversation, _ = chat(guest, "Priya here, call me on 98765 43210 or priya@home.in, linkedin.com/in/priya. What is your refund policy?")
+    chat(guest, "Do you provide a hostel? ".ljust(291, ".") + " priya@home.in")  # stored cut, in the middle of the address
+    upload(guest, docx(RESUME), "Priya_Rao_CV.docx", conversation)
+    guest.post("/api/auth/register", json={"username": "priya.rao", "password": "a-long-password"})
+    visitor = new_client()
+    paths = ("/api/admin/analytics?days=all", f"/api/admin/conversations/{conversation}")
+    seen, full = ("".join(client.get(path).text for path in paths) for client in (visitor, admin))
+    assert [word for word in private if word in full] == private and not [word for word in private if word in seen]
+    data = visitor.get(paths[0]).json()
+    [row] = [c for c in data["conversations"] if c["id"] == conversation]
+    assert row["open"] and row["user"] == "Member" and "[phone]" in row["title"] and not data["admin"]
+    assert data["totals"] == admin.get(paths[0]).json()["totals"]  # the numbers are the same for everyone
+    shown = visitor.get(paths[1]).json()["messages"]
+    assert "+91 99490 14298" in shown[1]["content"] and "Resume" in [m.get("file") for m in shown]
+    ids = data["missing"][0]["ids"]
+    for client, status in ((visitor, 401), (guest, 403)):  # they can look, not change
+        assert client.patch("/api/admin/missing", json={"ids": ids, "resolved": True}).status_code == status
+
+
+def test_chats_from_before_the_notice_stay_closed(guest, admin, new_client, monkeypatch):
+    monkeypatch.setattr(public, "SINCE", now() + timedelta(hours=1))
+    conversation, _ = chat(guest, "What is your refund policy for zebras?")
+    visitor = new_client()
+    assert visitor.get(f"/api/admin/conversations/{conversation}").status_code == 403
+    assert admin.get(f"/api/admin/conversations/{conversation}").status_code == 200
+    page = visitor.get("/api/admin/analytics?days=all")
+    [row] = [c for c in page.json()["conversations"] if c["id"] == conversation]
+    assert "zebras" not in page.text and row["title"] == "Private chat" and not row["open"]
+    taken = new_client().post("/api/auth/register", json={"username": "demo-fake", "password": "a-long-password"})
+    assert taken.status_code == 409  # demo names are always shown, so nobody else may take one
 
 
 def test_people_cannot_reach_each_others_chats(guest, new_client):

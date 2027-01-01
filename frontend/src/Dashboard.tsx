@@ -69,7 +69,7 @@ function Content({ data, onChat, onResolve }: { data: Analytics; onChat: (id: st
         {data.missing.length ? <ul className="missing">{data.missing.map((m) => (
           <li key={m.ids[0]} className={m.resolved ? "done" : ""}><div><b>{m.topic}</b><p>{m.question}</p></div>
             <span className="muted">Asked {m.count === 1 ? "once" : `${m.count} times`}, last {day(m.created_at).toLowerCase()}</span>
-            <button className="plain" onClick={() => onResolve(m.ids, !m.resolved)}>{m.resolved ? "Reopen" : "Mark as added"}</button></li>))}</ul>
+            {data.admin && <button className="plain" onClick={() => onResolve(m.ids, !m.resolved)}>{m.resolved ? "Reopen" : "Mark as added"}</button>}</li>))}</ul>
           : <p>None in this period.</p>}
       </section>
       <SkillGaps data={data.skill_gaps} />
@@ -82,10 +82,11 @@ function Content({ data, onChat, onResolve }: { data: Analytics; onChat: (id: st
         <p className="muted">Costs are estimates from Google's list prices.</p></section>
       <section className="card">
         <h2>Chats</h2>
+        {!data.admin && <p className="muted">Usernames, phone numbers, emails and links are hidden. Accounts that start with "demo-" are test data.</p>}
         <div className="scroll"><table>
           <thead><tr><th>Chat</th><th>Main topic</th><th>Satisfaction</th><th className="n">Messages</th><th className="n">Tokens</th><th className="n">Cost</th><th>Last message</th></tr></thead>
           <tbody>{data.conversations.map((c) => (
-            <tr key={c.id}><td><button className="link" onClick={() => onChat(c.id)}>{c.title}</button><small>{c.user}</small></td>
+            <tr key={c.id}><td>{data.admin || c.open ? <button className="link" onClick={() => onChat(c.id)}>{c.title}</button> : c.title}<small>{c.user}</small></td>
               <td>{c.topic ?? "Not labelled yet"}</td><td><Source value={c.satisfaction} /></td><td className="n">{c.messages}</td>
               <td className="n">{count(c.tokens)}</td><td className="n">{money(c.cost_usd)}</td><td>{day(c.updated_at)}</td></tr>))}</tbody>
         </table></div>

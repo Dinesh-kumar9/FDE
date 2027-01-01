@@ -75,7 +75,7 @@ Code: <a href="https://github.com/Dinesh-kumar9/FDE">github.com/Dinesh-kumar9/FD
 <div><dt>51 of 53</dt><dd>test questions answered correctly by the real model</dd></div>
 <div><dt>₹0.15</dt><dd>average cost of a question in that test ($0.0016)</dd></div>
 <div><dt>3 to 4 s</dt><dd>for an ordinary answer on the live site</dd></div>
-<div><dt>91</dt><dd>automated tests, all passing</dd></div>
+<div><dt>92</dt><dd>automated tests, all passing</dd></div>
 </dl>
 </div>
 <div>
@@ -218,7 +218,7 @@ Code: <a href="https://github.com/Dinesh-kumar9/FDE">github.com/Dinesh-kumar9/FD
 <div class="grid" style="grid-template-columns:80mm 1fr;gap:10mm">
 <div>
 <h2>What the Alumnx team sees</h2>
-<p>The dashboard needs the admin login. This one shows ten test questions, asked on my computer with the same version as the live site.</p>
+<p>The dashboard opens without a login. Visitors can look, and only the admin can change anything. This one shows ten test questions, asked on my computer with the same version as the live site.</p>
 <h3>People and AI are kept apart</h3>
 <p>If someone rates a reply, that rating counts. If not, the AI’s guess appears under its own heading. A guess can never replace what a person said.</p>
 <h3 class="hot">What to write next</h3>
@@ -240,7 +240,7 @@ Code: <a href="https://github.com/Dinesh-kumar9/FDE">github.com/Dinesh-kumar9/FD
 <table>
 <tr><td style="width:40mm">53 questions to the real model</td><td><b>51 correct</b>, on 1 January. They include follow-ups, false claims by users, and questions the Knowledge Base can’t answer. Neither failure stated a wrong fact. One reply said it didn’t know the winners’ stipend but left out the team’s contact details. The other was asked for a fee and about a hostel, and answered only the hostel part. A run on 30 December got 52.</td></tr>
 <tr><td>42 questions to the search alone</td><td>The chunk with the answer was among the first 5 <b>every time</b>.</td></tr>
-<tr><td>91 automated tests</td><td><b>All pass.</b> They cover the logic and the failures: the portal is down, the model is overloaded, the resume is a scan, or someone tries to open another person’s chat.</td></tr>
+<tr><td>92 automated tests</td><td><b>All pass.</b> They cover the logic and the failures: the portal is down, the model is overloaded, the resume is a scan, or someone tries to open another person’s chat.</td></tr>
 <tr><td>The live site, in a real browser</td><td><b>Every must-have worked</b>, at desktop and phone size, on 31 December. An ordinary answer took 3 to 4 seconds, “I don’t have that” 5 to 10, and a resume 11 to 16.</td></tr>
 </table>
 <p class="small soft" style="margin-top:4mm">The questions, the saved answers and both test scripts are in the <code>evals</code> folder of the repository, so anyone can repeat this.</p>
@@ -304,7 +304,7 @@ Code: <a href="https://github.com/Dinesh-kumar9/FDE">github.com/Dinesh-kumar9/FD
 <h2>Security and privacy</h2>
 <ul>
 <li>Keys and the personal MCP link are server settings. They are never in the code, on GitHub or in the logs.</li>
-<li>People see only their own chats. They can delete a chat, a remembered fact, their resume details or everything.</li>
+<li>Chats are public on the dashboard, and the chat says so. Usernames and contact details are hidden. People can delete their data.</li>
 <li>Instructions hidden in a resume or a job listing are treated as text. No tool can post, send or delete anything.</li>
 <li>Requests go through the Gemini address provided by Alumnx, which logs them for the organisers.</li>
 </ul>
@@ -323,13 +323,13 @@ Code: <a href="https://github.com/Dinesh-kumar9/FDE">github.com/Dinesh-kumar9/FD
 <div>
 <h2>Where to find it in the code</h2>
 <table class="small">
-<tr><td style="width:52mm"><code>app/agent.py</code></td><td>The loop: answer, use a tool, search again, check</td></tr>
+<tr><td style="width:52mm"><code>app/agent.py</code></td><td>The loop: answer, use a tool, check</td></tr>
 <tr><td><code>app/prompts.py</code></td><td>The system prompt and the four tools</td></tr>
 <tr><td><code>app/chunks.py</code>, <code>retrieval.py</code></td><td>Splitting and searching the Knowledge Base</td></tr>
 <tr><td><code>app/matching.py</code></td><td>The job score</td></tr>
 <tr><td><code>app/source_check.py</code></td><td>The fact check</td></tr>
 <tr><td><code>app/gemini.py</code></td><td>Every model call, with its cost and second tries</td></tr>
-<tr><td><code>app/analytics.py</code></td><td>The dashboard’s numbers</td></tr>
+<tr><td><code>app/analytics.py</code>, <code>public.py</code></td><td>The dashboard, and what visitors see</td></tr>
 </table>
 </div>
 <div>
