@@ -1,0 +1,147 @@
+<svg viewBox="0 0 1366 936" role="img" aria-label="Flowchart. Once per document version, the Knowledge Base is split into 34 chunks, embedded and stored in pgvector. For every message, code finds the 5 best chunks and gives them to one agent made of an LLM, a system prompt and four tools. Code checks its draft reply before the user sees it, and everything is stored in Postgres, which feeds the team dashboard.">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path class="hf" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<!-- preparing the Knowledge Base -->
+<text class="l" x="20" y="28" text-anchor="start">Once, and again only when the document changes</text>
+<rect class="box" x="20" y="42" width="150" height="86" rx="8"/>
+<text class="t" x="95" y="72" text-anchor="middle">Knowledge Base</text>
+<text class="s" x="95" y="94" text-anchor="middle">Alumnx document,</text>
+<text class="s" x="95" y="114" text-anchor="middle">about 7,500 tokens</text>
+<rect class="box" x="206" y="42" width="160" height="86" rx="8"/>
+<text class="t" x="286" y="72" text-anchor="middle">34 chunks</text>
+<text class="s" x="286" y="94" text-anchor="middle">split at headings,</text>
+<text class="s" x="286" y="114" text-anchor="middle">tables kept whole</text>
+<rect class="box" x="402" y="42" width="160" height="86" rx="8"/>
+<text class="t" x="482" y="72" text-anchor="middle">Embeddings</text>
+<text class="s" x="482" y="94" text-anchor="middle">gemini-embedding-2,</text>
+<text class="s" x="482" y="114" text-anchor="middle">768 numbers each</text>
+<rect class="box" x="598" y="42" width="552" height="86" rx="8"/>
+<text class="t" x="874" y="72" text-anchor="middle">Vector database: pgvector</text>
+<text class="s" x="874" y="94" text-anchor="middle">an extension of the Postgres the app already uses,</text>
+<text class="s" x="874" y="114" text-anchor="middle">so there is no extra service to run</text>
+<path class="w" d="M170 85H206" marker-end="url(#a)"/>
+<path class="w" d="M366 85H402" marker-end="url(#a)"/>
+<path class="w" d="M562 85H598" marker-end="url(#a)"/>
+<!-- main path -->
+<text class="l" x="20" y="248" text-anchor="start">For every message</text>
+<rect class="box" x="20" y="262" width="150" height="100" rx="8"/>
+<text class="t" x="95" y="298" text-anchor="middle">Chat web app</text>
+<text class="s" x="95" y="322" text-anchor="middle">WhatsApp-style,</text>
+<text class="s" x="95" y="342" text-anchor="middle">text, PDF or Word</text>
+<rect class="box" x="240" y="262" width="150" height="100" rx="8"/>
+<text class="t" x="315" y="298" text-anchor="middle">Backend</text>
+<text class="s" x="315" y="322" text-anchor="middle">login, limits,</text>
+<text class="s" x="315" y="342" text-anchor="middle">history, memory</text>
+<rect class="box" x="460" y="262" width="180" height="100" rx="8"/>
+<text class="t" x="550" y="298" text-anchor="middle">Search (code)</text>
+<text class="s" x="550" y="322" text-anchor="middle">embed the question,</text>
+<text class="s" x="550" y="342" text-anchor="middle">take the 5 best chunks</text>
+<path class="w" d="M170 312H240" marker-end="url(#a)"/>
+<text class="l" x="205" y="302" text-anchor="middle">message</text>
+<path class="w" d="M390 312H460" marker-end="url(#a)"/>
+<text class="l" x="425" y="302" text-anchor="middle">question</text>
+<path class="w" d="M620 128V262" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="608" y="190" text-anchor="end">5 chunks,</text>
+<text class="l" x="608" y="209" text-anchor="end">about 1,100 tokens</text>
+<path class="w" d="M640 312H728" marker-end="url(#a)"/>
+<text class="l" x="684" y="302" text-anchor="middle">message</text>
+<text class="l" x="684" y="331" text-anchor="middle">+ 5 chunks</text>
+<!-- agent: LLM, system prompt, tools -->
+<rect class="deep" x="728" y="176" width="422" height="322" rx="8"/>
+<text class="t o" x="746" y="208" text-anchor="start" style="font-size:20px">Agent</text>
+<rect class="part" x="742" y="224" width="184" height="74" rx="8"/>
+<text class="t" x="756" y="252" text-anchor="start">LLM</text>
+<text class="s" x="756" y="276" text-anchor="start">Gemini 3.1 Flash-Lite</text>
+<rect class="part" x="742" y="312" width="184" height="170" rx="8"/>
+<text class="t" x="756" y="340" text-anchor="start">System prompt</text>
+<text class="s" x="756" y="364" text-anchor="start">facts only from chunks</text>
+<text class="s" x="756" y="384" text-anchor="start">when to use each tool</text>
+<text class="s" x="756" y="404" text-anchor="start">what it must not promise</text>
+<text class="s" x="756" y="424" text-anchor="start">tone, privacy, safety</text>
+<text class="s" x="756" y="444" text-anchor="start">same for every user</text>
+<rect class="part" x="938" y="224" width="198" height="258" rx="8"/>
+<text class="t" x="952" y="252" text-anchor="start">Tools</text>
+<text class="c" x="952" y="282" text-anchor="start">search_knowledge_base</text>
+<text class="s" x="952" y="301" text-anchor="start">other words, new chunks</text>
+<text class="c" x="952" y="334" text-anchor="start">search_jobs</text>
+<text class="s" x="952" y="353" text-anchor="start">by role or skill</text>
+<text class="c" x="952" y="386" text-anchor="start">match_resume</text>
+<text class="s" x="952" y="405" text-anchor="start">rank, score, explain</text>
+<text class="c" x="952" y="438" text-anchor="start">remember</text>
+<text class="s" x="952" y="457" text-anchor="start">goals and preferences</text>
+<path class="w" d="M1036 176V128" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="1048" y="157" text-anchor="start">search again</text>
+<!-- resume reader -->
+<rect class="box" x="200" y="418" width="230" height="84" rx="8"/>
+<text class="t" x="315" y="444" text-anchor="middle">Resume reader</text>
+<text class="s" x="315" y="465" text-anchor="middle">same LLM, own short prompt:</text>
+<text class="s" x="315" y="485" text-anchor="middle">skills, years, roles, city</text>
+<path class="w" d="M315 362V418" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="327" y="396" text-anchor="start">only when a resume is sent</text>
+<!-- jobs portal -->
+<rect class="out" x="1204" y="284" width="142" height="120" rx="8"/>
+<text class="t" x="1275" y="312" text-anchor="middle">Alumnx Jobs</text>
+<text class="s" x="1275" y="333" text-anchor="middle">over MCP: only the</text>
+<text class="s" x="1275" y="353" text-anchor="middle">2 search tools,</text>
+<text class="s" x="1275" y="373" text-anchor="middle">post_job is blocked</text>
+<path class="w" d="M1150 336H1204" marker-end="url(#a)" marker-start="url(#a)"/>
+<path class="w" d="M1150 388H1204" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="l" x="1177" y="326" text-anchor="middle">jobs</text>
+<text class="l" x="1177" y="378" text-anchor="middle">jobs</text>
+<!-- postgres -->
+<rect class="box" x="1204" y="436" width="142" height="344" rx="8"/>
+<text class="t" x="1275" y="468" text-anchor="middle">Postgres</text>
+<text class="s" x="1275" y="497" text-anchor="middle">chats and memory</text>
+<text class="s" x="1275" y="524" text-anchor="middle">resume profiles</text>
+<text class="s" x="1275" y="559" text-anchor="middle">tokens and cost</text>
+<text class="s" x="1275" y="621" text-anchor="middle">missing answers</text>
+<text class="s" x="1275" y="697" text-anchor="middle">AI ratings</text>
+<text class="s" x="1275" y="763" text-anchor="middle">human ratings</text>
+<path class="w" d="M1150 456H1204" marker-end="url(#a)"/>
+<text class="l" x="1176" y="446" text-anchor="middle">saves</text>
+<!-- checks -->
+<rect class="box" x="460" y="536" width="220" height="106" rx="8"/>
+<text class="t" x="570" y="564" text-anchor="middle">Checks (code)</text>
+<text class="s" x="570" y="586" text-anchor="middle">every price, date and link</text>
+<text class="s" x="570" y="606" text-anchor="middle">must be in the source;</text>
+<text class="s" x="570" y="626" text-anchor="middle">if no answer, search again</text>
+<path class="w" d="M800 498V572H680" marker-end="url(#a)"/>
+<text class="l" x="740" y="562" text-anchor="middle">draft reply</text>
+<path class="w" d="M460 572H115V362" marker-end="url(#a)"/>
+<text class="l" x="290" y="562" text-anchor="middle">checked reply</text>
+<path class="w" d="M1010 498V554H1204" marker-end="url(#a)"/>
+<text class="l" x="1034" y="541" text-anchor="start">tokens and cost</text>
+<text class="l" x="1034" y="575" text-anchor="start">about ₹0.15 a question</text>
+<path class="w hot" d="M680 616H1204" marker-end="url(#b)"/>
+<text class="l" x="942" y="606" text-anchor="middle">questions the Knowledge Base can’t answer</text>
+<!-- labeller -->
+<rect class="box" x="740" y="650" width="230" height="84" rx="8"/>
+<text class="t" x="855" y="676" text-anchor="middle">Labeller (after the reply)</text>
+<text class="s" x="855" y="697" text-anchor="middle">same LLM, own short prompt:</text>
+<text class="s" x="855" y="717" text-anchor="middle">question type and mood</text>
+<path class="w" d="M570 642V692H740" marker-end="url(#a)"/>
+<text class="l" x="655" y="682" text-anchor="middle">finished exchange</text>
+<path class="w" d="M970 692H1204" marker-end="url(#a)"/>
+<text class="l" x="1086" y="682" text-anchor="middle">AI-evaluated rating</text>
+<path class="w" d="M60 362V758H1204" marker-end="url(#a)"/>
+<text class="l" x="330" y="748" text-anchor="middle">human rating: Happy, Neutral or Not happy</text>
+<!-- dashboard -->
+<path class="w" d="M1275 780V828" marker-end="url(#a)"/>
+<text class="l" x="1263" y="809" text-anchor="end">reads</text>
+<rect class="box" x="20" y="828" width="1326" height="94" rx="8"/>
+<text class="t" x="44" y="868" text-anchor="start">Team dashboard</text>
+<text class="s" x="44" y="892" text-anchor="start">separate admin login</text>
+<path class="w" d="M206 844V906M394 844V906M598 844V906M800 844V906M1016 844V906" stroke-opacity=".35"/>
+<text class="t" x="224" y="868" text-anchor="start">Question types</text>
+<text class="s" x="224" y="892" text-anchor="start">what people ask about</text>
+<text class="t" x="412" y="868" text-anchor="start">Satisfaction</text>
+<text class="s" x="412" y="892" text-anchor="start">human and AI, kept apart</text>
+<text class="t" x="616" y="868" text-anchor="start">Tokens and cost</text>
+<text class="s" x="616" y="892" text-anchor="start">by stage, query and chat</text>
+<text class="t ht" x="818" y="868" text-anchor="start">Unanswered questions</text>
+<text class="s" x="818" y="892" text-anchor="start">what to add to the KB next</text>
+<text class="t" x="1034" y="868" text-anchor="start">Skill gaps</text>
+<text class="s" x="1034" y="892" text-anchor="start">what matched jobs ask for and people lack</text>
+</svg>

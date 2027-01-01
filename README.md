@@ -8,6 +8,8 @@ Alumnx tells people who aren't sure where they fit to message on WhatsApp. This 
 - **Matches a resume to jobs** on the Alumnx portal, with reasons and missing skills.
 - **Shows the team** what people ask, how satisfied they are, what it costs, and which questions the Knowledge Base can't answer yet.
 
+How it was built and how it works, in 10 pages with pictures: [project document (PDF)](Alumnx-Assistant-Project-Document.pdf)
+
 ![Architecture](submission/architecture-flowchart.png)
 
 ## Run it
@@ -111,7 +113,7 @@ python evals/compare_search.py        # which way of splitting and searching fin
 python evals/run_evals.py             # asks the real model 53 questions with known answers
 ```
 
-Latest evaluation, on Gemini 3.1 Flash-Lite: **52 of 53** correct, $0.0016 per question, 2.5 seconds for the middle question. Every answer is in [evals/results-gemini-3.1-flash-lite.md](evals/results-gemini-3.1-flash-lite.md). The one failure: asked about a hostel, which the Knowledge Base doesn't mention, the agent said there is none instead of saying it doesn't know. Since that run the instruction is stricter, and code logs such a question even when the model forgets to mark it.
+Latest evaluation, on Gemini 3.1 Flash-Lite: **51 of 53** correct, $0.0016 per question, 2.0 seconds for the middle question. Every answer is in [evals/results-gemini-3.1-flash-lite.md](evals/results-gemini-3.1-flash-lite.md). Neither failure stated a wrong fact. Asked about the winners' stipend, the agent said it doesn't have that information but left out the team's contact details. Asked for a fee and about a hostel in one message, it answered only the hostel part. An earlier run, on 30 December, got 52: the model's wording changes from run to run.
 
 The tests use the real Gemini SDK and MCP client against local stand-ins. They prove the app behaves correctly, not that the model's answers are good. The evaluation does that. It includes questions the Knowledge Base can't answer (refunds, recordings, EMIs), a false price to agree with, a message that claims to be from the founder, a success story that contradicts the current course length, and an attempt to extract the prompt. It saves every answer to `evals/results-<model>.md`, failures included.
 
