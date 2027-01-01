@@ -127,6 +127,8 @@ def test_the_knowledge_base_is_embedded_once_per_version(guest):
 def test_unknown_answer_is_admitted_and_logged(guest, admin):
     _, reply = chat(guest, "What is your refund policy?")
     assert "don't have" in reply["content"] and "+91 99490 14298" in reply["content"]
+    assert reply["content"].endswith("support@alumnx.com.")  # no stray "-" from a marker written as a list
+    assert "sections" not in reply                              # nothing was answered, so no source is named
     missing = admin.get("/api/admin/analytics?days=all").json()["missing"]
     [row] = [m for m in missing if m["topic"] == "Refund policy" and not m["resolved"]]
     chat(guest, "Do you give a refund?")

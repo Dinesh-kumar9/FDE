@@ -28,6 +28,7 @@ FALLBACK = ("I couldn't confirm some details for that answer, so I'd rather not 
 
 # How a reply sounds when the answer was not found, for when the model forgets to mark it.
 NOT_FOUND = re.compile(r"\b(?:do|does)(?:n['’]t| not) have (?:[\w-]+ ){0,4}(?:information|details)\b", re.I)
+CONTACT = re.compile(r"99490 ?14298|support@alumnx\.com", re.I)
 
 
 @dataclass
@@ -114,6 +115,8 @@ def run_turn(turn: Turn, gemini: Gemini, portal: JobsPortal, model: str = "") ->
         text, reply.sections, reply.missing = FALLBACK, [], reply.missing or ["Answer not confirmed"]
     if not reply.missing and NOT_FOUND.search(text):
         reply.missing = [_topic(topic) for topic in topics or [turn.message.strip()[:60]]]
+    if reply.missing and _only_says_missing(text):
+        reply.sections = []
     reply.text = text
     return reply
 
@@ -164,7 +167,18 @@ def _read_marks(draft: str, reply: Reply) -> str:
     given = {p.number for p in reply.passages}
     reply.sections = [{"number": n, "title": kb.sections()[n]} for n in _marks("KB", draft) if n in given]
     reply.missing = [_topic(topic) for topic in _marks("MISSING", draft)]
-    return re.sub(r"\s*\[\[(?:KB|MISSING):[^\]]*\]\]\s*", "\n", draft).strip()
+    # The model sometimes writes these lines as a list, so the bullet goes too.
+    return re.sub(r"\s*(?:^[ \t]*[-*•][ \t]+)?\[\[(?:KB|MISSING):[^\]]*\]\]\s*", "\n", draft, flags=re.M).strip()
+
+
+def _only_says_missing(text: str) -> bool:
+    """True for "I don't have that, the team can help at ...". Naming a source under it would be misleading."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        gap = NOT_FOUND.search(sentence)
+        empty = CONTACT.search(sentence) or (gap and gap.start() < 30 and not re.search(r"\bbut\b", sentence, re.I))
+        if re.search(r"\w", sentence) and (not empty or any(kind in ("amount", "date", "time") for kind, _ in source_check.facts(sentence))):
+            return False
+    return True
 
 
 def _topic(words: str) -> str:

@@ -113,7 +113,7 @@ def _chat(body: dict):
         return "I don't have information about a hostel. The team can help at support@alumnx.com."
     if "refund" in asked or "[Automatic step" in text:
         return ("I don't have information about refunds. The team can help on WhatsApp at +91 99490 14298 or at "
-                "support@alumnx.com.\n[[MISSING: refund policy]]")
+                "support@alumnx.com.\n\n- [[KB: 1]]\n- [[MISSING: refund policy]]")
     if "confirm the new fee" in asked:
         return "Yes, the Standard fee is now ₹1."
     if "remember" in asked or "i want to become" in asked:
